@@ -6,6 +6,8 @@ from nvidia_nemotron import call_nemotron_35_super_vl_120b_a12b
 
 UI_ORIGIN = os.environ.get("UI_ORIGIN", "https://tzone-ui.onrender.com")
 MODEL_NAME = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+# Deliberately configured as requested. This is a shared, hardcoded access password.
+ACCESS_PASSWORD = "okok"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -15,7 +17,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", UI_ORIGIN)
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Tzone-Password")
 
     def send_json(self, status, payload):
         body = json.dumps(payload).encode("utf-8")
@@ -25,6 +27,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def read_payload(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length < 1 or length > 1_000_000:
+            self.send_json(400, {"error": "Request body is missing or too large."})
+            return None
+        try:
+            payload = json.loads(self.rfile.read(length))
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Request body must be valid JSON."})
+            return None
+        if not isinstance(payload, dict):
+            self.send_json(400, {"error": "Request body must be a JSON object."})
+            return None
+        return payload
+
+    def authorized(self, payload=None):
+        supplied = self.headers.get("X-Tzone-Password", "")
+        if payload is not None:
+            supplied = payload.get("password", supplied)
+        return isinstance(supplied, str) and supplied == ACCESS_PASSWORD
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -38,18 +61,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):
-        if self.path != "/api/chat":
+        if self.path not in ("/api/auth", "/api/chat"):
             self.send_json(404, {"error": "Not found"})
             return
 
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length < 1 or length > 1_000_000:
-                self.send_json(400, {"error": "Request body is missing or too large."})
-                return
+        payload = self.read_payload()
+        if payload is None:
+            return
 
-            payload = json.loads(self.rfile.read(length))
-            messages = payload.get("messages") if isinstance(payload, dict) else None
+        if self.path == "/api/auth":
+            if self.authorized(payload):
+                self.send_json(200, {"authorized": True})
+            else:
+                self.send_json(401, {"error": "Incorrect password."})
+            return
+
+        if not self.authorized():
+            self.send_json(401, {"error": "Access denied. Enter the correct password."})
+            return
+
+        try:
+            messages = payload.get("messages")
             if not isinstance(messages, list) or not messages or len(messages) > 40:
                 self.send_json(400, {"error": "Send between 1 and 40 chat messages."})
                 return
@@ -89,8 +121,6 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, {"reply": reply, "model": MODEL_NAME})
 
-        except json.JSONDecodeError:
-            self.send_json(400, {"error": "Request body must be valid JSON."})
         except Exception as exc:
             print(f"Chat request failed: {exc}", flush=True)
             self.send_json(502, {"error": "The AI request failed. Check backend logs and NVIDIA API configuration."})
