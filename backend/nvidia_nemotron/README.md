@@ -40,7 +40,7 @@ The client uses Python's standard library; no extra package installation is need
 - call_nemotron_35_super_vl_120b_a12b(messages, **params)
 - call_nemotron_3_nano_omni_30b_a3b_reasoning(messages, **params)
 
-Each method fixes the exact model ID and request structure. Pass custom supported API fields as keyword arguments; do not rebuild the HTTP payload. Unknown model parameters and documented numeric bounds are checked before sending.
+Each method fixes the exact model ID and request structure. Both default to reasoning disabled: Super VL uses reasoning_effort="none"; Nano Omni uses chat_template_kwargs={"enable_thinking": False}. Override either default per call with the relevant parameter. Pass custom supported API fields as keyword arguments; do not rebuild the HTTP payload. Unknown model parameters and documented numeric bounds are checked before sending.
 
 api_key and timeout are wrapper controls, not NVIDIA JSON body fields. The API key defaults to NVIDIA_API_KEY; timeout defaults to 300 seconds.
 
