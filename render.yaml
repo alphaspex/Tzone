@@ -14,6 +14,7 @@ services:
     name: tzone-ui
     runtime: static
     branch: main
+    rootDir: UI
     buildCommand: ""
-    staticPublishPath: UI
+    staticPublishPath: .
     autoDeployTrigger: commit
