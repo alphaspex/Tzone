@@ -38,7 +38,7 @@ MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 # max_tokens (optional integer; default 16384; range 1..131072)
 #   Maximum generated tokens. NVIDIA's hosted completion budget is capped at 131072.
 #
-# reasoning_effort (optional string enum; default high)
+# reasoning_effort (optional string enum; default none)
 #   none | low | high. Controls the model's reasoning mode.
 #
 # seed (optional integer | null; default 42)
@@ -100,7 +100,7 @@ DEFAULT_PARAMETERS = {
     "temperature": 1,
     "top_p": 0.95,
     "max_tokens": 16384,
-    "reasoning_effort": "high",
+    "reasoning_effort": "none",
     "seed": 42,
     "stream": True,
     "parallel_tool_calls": True,
