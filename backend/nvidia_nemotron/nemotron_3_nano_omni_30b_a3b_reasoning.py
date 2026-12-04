@@ -55,10 +55,14 @@ MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
 #   Content-Type: application/json (required)
 #   Accept: application/json or text/event-stream (selected from stream)
 #
-# This model's API schema has 8 body parameters total: model, messages,
-# max_tokens, reasoning_budget, seed, stream, temperature and top_p.
-# Unsupported chat-completions fields are rejected instead of being silently
-# sent to this model.
+# NVIDIA's model card documents reasoning control through
+# chat_template_kwargs.enable_thinking (false disables reasoning). This
+# template field is supported by the hosted NIM endpoint even though it is
+# not shown among the 8 standard API-reference parameters.
+#
+# The standard API-reference fields are: model, messages, max_tokens,
+# reasoning_budget, seed, stream, temperature and top_p.
+# Unsupported fields are rejected instead of silently sent to this model.
 
 ALLOWED_PARAMETERS = {
     "max_tokens",
@@ -67,6 +71,7 @@ ALLOWED_PARAMETERS = {
     "stream",
     "temperature",
     "top_p",
+    "chat_template_kwargs",
 }
 
 DEFAULT_PARAMETERS = {
@@ -75,6 +80,7 @@ DEFAULT_PARAMETERS = {
     "stream": True,
     "temperature": 0.6,
     "top_p": 0.95,
+    "chat_template_kwargs": {"enable_thinking": False},
 }
 
 
@@ -93,6 +99,7 @@ def call_nemotron_3_nano_omni_30b_a3b_reasoning(
             messages=[{"role": "user", "content": "Summarize this clip."}],
             reasoning_budget=8192,
             max_tokens=4096,
+            chat_template_kwargs={"enable_thinking": True},
             stream=False,
         )
 
