@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: tzone-web
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: commit
+
+  - type: web
+    name: tzone-ui
+    runtime: static
+    branch: main
+    rootDir: UI
+    buildCommand: ""
+    staticPublishPath: .
+    autoDeployTrigger: commit
