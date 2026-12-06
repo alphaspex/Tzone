@@ -1469,8 +1469,8 @@ try {{
         if mode not in REASONING_MODES:
             mode = "fast"
 
-        if mode != "ultra" and not os.environ.get("NVIDIA_API_KEY"):
-            self.send_json(503, {"error": "The backend NVIDIA_API_KEY is not configured."})
+        if not os.environ.get("NVIDIA_API_KEY"):
+            self.send_json(503, {"error": "The backend NVIDIA_API_KEY is not configured. Configure it in the backend service environment to use Fast, Thinking, or Ultra mode."})
             return None
 
         try:
