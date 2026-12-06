@@ -6,7 +6,7 @@ Tzone is an ultra-lightweight, password-protected multimodal MCP agent designed 
 
 1. **Cloudflare D1 (`tzone-db`) + Automatic Local SQLite Fallback**
    - Provisioned D1 database: `tzone-db` (`60c0bc69-d31c-43c6-9b36-4b2616a21281`) with tables `conversations`, `messages`, `mcp_servers`, `custom_tools`, and `media_assets` (see `cloudflare/schema.sql`).
-   - `backend/db.py` connects via **Cloudflare D1 HTTPS REST API** (`CF_API_TOKEN` + `CF_ACCOUNT_ID` + `CF_D1_DATABASE_ID`) or the deployed **Authenticated D1 Worker Gateway** (`CF_D1_GATEWAY_URL` + `CF_D1_GATEWAY_TOKEN`, source in `cloudflare/d1-gateway/worker.js`), and automatically falls back to local `/tmp/tzone.db` SQLite when remote secrets are unset or unreachable.
+   - `backend/db.py` connects via **Cloudflare D1 HTTPS REST API** (`CF_API_TOKEN` + `CF_ACCOUNT_ID` + `CF_D1_DATABASE_ID`) or the deployed **Authenticated D1 Worker Gateway** (`CF_D1_GATEWAY_URL` + `CF_D1_GATEWAY_TOKEN`, source in `cloudflare/d1-gateway/worker.js`), with local `/tmp/tzone.db` SQLite fallback for development. Render sets `CF_D1_AUTO_FALLBACK=0`, so production will not silently split data into ephemeral SQLite if D1 is unavailable.
 
 2. **NVIDIA Nemotron Models with Strict Zero Native Reasoning**
    - **Main Agent (`nvidia/nemotron-3.5-super-vl-120b-a12b`)**: Always enforces `reasoning_effort="none"` and `chat_template_kwargs={"enable_thinking": False}`, `tool_choice="auto"` (stripping invented arguments on zero-property tools), up to `131072` `max_tokens`, 100+ TPS unbuffered SSE streaming, and a thread-safe **30 RPM sliding-window pacer** with automatic HTTP `429` (`Retry-After` + backoff) retry.
@@ -32,9 +32,9 @@ Tzone is an ultra-lightweight, password-protected multimodal MCP agent designed 
 | `ACCESS_PASSWORD` | Required on Render | Strong UI/API password, stored as a Render secret; `okok` is local-development fallback only |
 | `CF_API_TOKEN` | Optional | Cloudflare API token with D1 Write permission (enables direct D1 REST API) |
 | `CF_ACCOUNT_ID` | Pre-set in `render.yaml` | Cloudflare Account ID (`ad2f9bcb89b0518e9160277fa7467f8d`) |
-| `CF_D1_DATABASE_ID` | Pre-set in `render.yaml` | D1 `tzone-db` UUID (`0f8fa14c-5011-4c34-97ec-a8e0ecd5aa2d`) |
+| `CF_D1_DATABASE_ID` | Pre-set in `render.yaml` | D1 `tzone-db` UUID (`60c0bc69-d31c-43c6-9b36-4b2616a21281`) |
 | `CF_D1_GATEWAY_URL` | Pre-set in `render.yaml` | Worker Gateway (`https://tzone-d1-gateway.alphaspex.workers.dev`) |
-| `CF_D1_GATEWAY_TOKEN` | Optional | Shared Bearer token if using the D1 Worker Gateway instead of `CF_API_TOKEN` |
+| `CF_D1_GATEWAY_TOKEN` | Required for gateway mode | Shared Bearer token for the authenticated D1 Worker Gateway |
 | `SQLITE_DB_PATH` | Optional | Local SQLite fallback path (defaults to `/tmp/tzone.db`) |\n| `CF_D1_AUTO_FALLBACK` | Optional | Set to `0` in production to prevent silent split-brain fallback to ephemeral SQLite |\n| `HF_BUCKET_AUTO_CREATE` | Optional | Set to `0` when using an already-provisioned bucket |
 | `HF_TOKEN` | Required for bucket storage | Hugging Face token with write access to the configured private bucket |
 | `HF_BUCKET_ID` | Required for bucket storage | Existing Hugging Face bucket `<owner>/<bucket>` |
