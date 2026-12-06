@@ -25,7 +25,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request
 
-from media_store import MediaStore
 from security import SSRFBlockedError, open_safe_url, validate_outbound_url
 
 LATEST_STREAMABLE_PROTOCOL = "2025-03-26"
@@ -41,48 +40,16 @@ _MCP_ENV_TOKEN_RE = re.compile(r"\$\{TZONE_ENV:([A-Z0-9_]+)\}")
 
 
 def _resolve_mcp_headers(headers: dict[str, Any]) -> dict[str, str]:
-    """Expand only explicitly allowlisted Render env references; never persist secret values."""
-    resolved: dict[str, str] = {}
-    for raw_key, raw_value in (headers or {}).items():
-        key = str(raw_key).strip()
-        value = str(raw_value or "")
-        missing = False
-
-        def _replace(match: re.Match[str]) -> str:
-            nonlocal missing
-            env_name = match.group(1)
-            if env_name not in _MCP_ENV_TOKEN_ALLOWLIST:
-                missing = True
-                return ""
-            token = os.environ.get(env_name, "").strip()
-            if not token or token == ".":
-                missing = True
-                return ""
-            return token
-
-        value = _MCP_ENV_TOKEN_RE.sub(_replace, value)
-        if missing or not key or not value.strip() or "${TZONE_ENV:" in value:
-            continue
-        resolved[key] = value
-    return resolved
+    """Normalize caller-supplied HTTP headers without reading unrelated environment variables."""
+    return {
+        str(key).strip(): str(value)
+        for key, value in (headers or {}).items()
+        if str(key).strip() and value is not None
+    }
 
 
 class MCPClientError(RuntimeError):
     """Raised when an MCP transport handshake, discovery, or tool call fails."""
-
-
-def _slugify(value: str, max_len: int = 24) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", (value or "").strip()).strip("_")
-    return (slug or "mcp")[:max_len]
-
-
-def build_llm_mcp_tool_name(server_id: str, server_name: str, tool_name: str) -> str:
-    """Create a deterministic <=64-char OpenAI-compatible function name for an MCP tool."""
-    srv_slug = _slugify(server_name, 18)
-    short_id = server_id.replace("mcp_", "")[:6]
-    t_slug = _slugify(tool_name, 32)
-    combined = f"mcp__{srv_slug}_{short_id}__{t_slug}"
-    return combined[:64]
 
 
 def parse_mcp_servers_import(payload: Any) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
@@ -559,249 +526,118 @@ class _LegacySSESession:
 
 
 class RemoteMCPClient:
-    """High-level stateless/per-operation remote MCP client with transport auto-detection."""
+    """Remote MCP client supporting Streamable HTTP and legacy HTTP+SSE."""
 
-    def __init__(self, media_store: MediaStore | None = None, *, timeout: float = 25.0) -> None:
-        self.media_store = media_store
+    def __init__(self, *, timeout: float = 25.0) -> None:
         self.timeout = float(timeout)
 
-    def _connect(
-        self,
-        url: str,
-        headers: dict[str, str],
-        transport: str = "auto",
-        *,
-        _allow_loopback_test: bool = False,
-    ) -> tuple[_StreamableHTTPSession | _LegacySSESession, str, dict[str, Any]]:
+    def _connect(self, url: str, headers: dict[str, str], transport: str = "auto", *, _allow_loopback_test: bool = False):
         validate_outbound_url(url, _allow_loopback_test=_allow_loopback_test)
         norm = (transport or "auto").strip().lower().replace("-", "_")
-        resolved_headers = _resolve_mcp_headers(headers or {})
-
+        resolved = _resolve_mcp_headers(headers or {})
         if norm == "streamable_http":
-            sess = _StreamableHTTPSession(
-                url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
-            )
+            session = _StreamableHTTPSession(url, resolved, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test)
             try:
-                init_res = sess.initialize()
-                return sess, "streamable_http", init_res
+                return session, "streamable_http", session.initialize()
             except Exception:
-                sess.close()
+                session.close()
                 raise
-
         if norm == "sse":
-            sess_sse = _LegacySSESession(
-                url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
-            )
+            session = _LegacySSESession(url, resolved, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test)
             try:
-                init_res = sess_sse.initialize()
-                return sess_sse, "sse", init_res
+                return session, "sse", session.initialize()
             except Exception:
-                sess_sse.close()
+                session.close()
                 raise
-
-        # Auto-detection: try modern Streamable HTTP (2025-03-26+) first, then fallback to Legacy HTTP+SSE (2024-11-05)
-        streamable_err: Exception | None = None
-        sess = _StreamableHTTPSession(
-            url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
-        )
+        streamable_error = None
+        session = _StreamableHTTPSession(url, resolved, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test)
         try:
-            init_res = sess.initialize()
-            return sess, "streamable_http", init_res
+            return session, "streamable_http", session.initialize()
         except SSRFBlockedError:
-            sess.close()
+            session.close()
             raise
         except Exception as exc:
-            streamable_err = exc
-            sess.close()
-
-        sess_sse = _LegacySSESession(
-            url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
-        )
+            streamable_error = exc
+            session.close()
+        legacy = _LegacySSESession(url, resolved, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test)
         try:
-            init_res = sess_sse.initialize()
-            return sess_sse, "sse", init_res
+            return legacy, "sse", legacy.initialize()
         except SSRFBlockedError:
-            sess_sse.close()
+            legacy.close()
             raise
-        except Exception as sse_exc:
-            sess_sse.close()
-            raise MCPClientError(
-                f"Auto-detection failed for '{url}'. "
-                f"Streamable HTTP error: {streamable_err}; Legacy SSE error: {sse_exc}"
-            ) from sse_exc
+        except Exception as exc:
+            legacy.close()
+            raise MCPClientError(f"Auto-detection failed for '{url}'. Streamable HTTP error: {streamable_error}; Legacy SSE error: {exc}") from exc
 
-    def discover_tools(
-        self,
-        *,
-        url: str,
-        headers: dict[str, str] | None = None,
-        transport: str = "auto",
-        _allow_loopback_test: bool = False,
-    ) -> dict[str, Any]:
-        """Connect, negotiate MCP protocol, and list all tools exposed by the remote server."""
-        sess, detected_transport, init_res = self._connect(
-            url, headers or {}, transport, _allow_loopback_test=_allow_loopback_test
-        )
+    def discover_tools(self, *, url: str, headers: dict[str, str] | None = None, transport: str = "auto", _allow_loopback_test: bool = False) -> dict[str, Any]:
+        session, detected, init_result = self._connect(url, headers or {}, transport, _allow_loopback_test=_allow_loopback_test)
         try:
-            all_tools: list[dict[str, Any]] = []
-            cursor: str | None = None
-            for _page in range(10):
-                params = {"cursor": cursor} if cursor else None
-                res = sess.request("tools/list", params)
-                raw_tools = res.get("tools")
+            tools, cursor = [], None
+            for _ in range(10):
+                response = session.request("tools/list", {"cursor": cursor} if cursor else None)
+                raw_tools = response.get("tools")
                 if isinstance(raw_tools, list):
-                    for t in raw_tools:
-                        if not isinstance(t, dict) or not t.get("name"):
+                    for item in raw_tools:
+                        if not isinstance(item, dict) or not item.get("name"):
                             continue
-                        schema = t.get("inputSchema")
+                        schema = item.get("inputSchema")
                         if not isinstance(schema, dict):
                             schema = {"type": "object", "properties": {}}
                         if "type" not in schema:
                             schema = {"type": "object", **schema}
-                        if "properties" not in schema or not isinstance(schema.get("properties"), dict):
+                        if not isinstance(schema.get("properties"), dict):
                             schema = {**schema, "properties": {}}
-                        all_tools.append(
-                            {
-                                "name": str(t["name"]),
-                                "description": str(t.get("description") or ""),
-                                "inputSchema": schema,
-                            }
-                        )
-                next_cursor = res.get("nextCursor")
-                if isinstance(next_cursor, str) and next_cursor.strip():
-                    cursor = next_cursor.strip()
-                else:
+                        tools.append({"name": str(item["name"]), "description": str(item.get("description") or ""), "inputSchema": schema})
+                next_cursor = response.get("nextCursor")
+                cursor = next_cursor.strip() if isinstance(next_cursor, str) and next_cursor.strip() else None
+                if not cursor:
                     break
-
-            return {
-                "detected_transport": detected_transport,
-                "protocol_version": sess.protocol_version,
-                "server_info": init_res.get("serverInfo") or {},
-                "tools": all_tools,
-            }
+            return {"detected_transport": detected, "protocol_version": session.protocol_version,
+                    "server_info": init_result.get("serverInfo") or {}, "tools": tools}
         finally:
-            sess.close()
+            session.close()
 
-    def call_tool(
-        self,
-        *,
-        url: str,
-        headers: dict[str, str] | None = None,
-        transport: str = "auto",
-        tool_name: str,
-        arguments: dict[str, Any] | None = None,
-        conversation_id: str | None = None,
-        _allow_loopback_test: bool = False,
-    ) -> dict[str, Any]:
-        """Invoke `tools/call` on a remote MCP server and offload any returned media to `MediaStore`."""
+    def call_tool(self, *, url: str, headers: dict[str, str] | None = None, transport: str = "auto",
+                  tool_name: str, arguments: dict[str, Any] | None = None, _allow_loopback_test: bool = False) -> dict[str, Any]:
+        """Invoke a remote MCP tool and omit inline binary content from the returned text."""
         started = time.perf_counter()
-        sess, detected_transport, _init_res = self._connect(
-            url, headers or {}, transport, _allow_loopback_test=_allow_loopback_test
-        )
+        session, detected, _ = self._connect(url, headers or {}, transport, _allow_loopback_test=_allow_loopback_test)
         try:
-            res = sess.request(
-                "tools/call",
-                {
-                    "name": tool_name,
-                    "arguments": arguments if isinstance(arguments, dict) else {},
-                },
-            )
+            response = session.request("tools/call", {"name": tool_name, "arguments": arguments if isinstance(arguments, dict) else {}})
         finally:
-            sess.close()
-
-        duration_ms = round((time.perf_counter() - started) * 1000, 1)
-        is_error = bool(res.get("isError"))
-        content_items = res.get("content")
-        normalized_parts: list[Any] = []
-        created_media: list[dict[str, Any]] = []
-
-        if isinstance(content_items, list):
-            for idx, item in enumerate(content_items):
+            session.close()
+        is_error = bool(response.get("isError"))
+        parts = []
+        content = response.get("content")
+        if isinstance(content, list):
+            for item in content:
                 if not isinstance(item, dict):
-                    normalized_parts.append(str(item))
+                    parts.append(str(item))
                     continue
-                item_type = str(item.get("type") or "").lower()
-                if item_type == "text":
-                    normalized_parts.append(str(item.get("text") or ""))
-                elif item_type in ("image", "audio") and item.get("data") and self.media_store is not None:
-                    mime = str(item.get("mimeType") or ("image/png" if item_type == "image" else "audio/wav"))
-                    try:
-                        stored = self.media_store.store_base64(
-                            str(item["data"]),
-                            filename=f"mcp_{tool_name}_{idx}",
-                            mime_type=mime,
-                            modality=item_type,
-                            conversation_id=conversation_id,
-                            source="mcp",
-                        )
-                        created_media.append(stored)
-                        normalized_parts.append(
-                            json.dumps(
-                                {
-                                    "media_id": stored["id"],
-                                    "modality": stored["modality"],
-                                    "mime_type": stored["mime_type"],
-                                    "storage_uri": stored["storage_uri"],
-                                    "instruction": (
-                                        f"Call inspect_media(media_id_or_url='{stored['id']}', "
-                                        f"prompt='...', modality='{stored['modality']}') to inspect this {stored['modality']}."
-                                    ),
-                                }
-                            )
-                        )
-                    except Exception as exc:
-                        normalized_parts.append(f"[MCP returned {item_type} ({mime}), failed to persist: {exc}]")
-                elif item_type == "resource" and isinstance(item.get("resource"), dict):
-                    res_obj = item["resource"]
-                    if res_obj.get("blob") and self.media_store is not None:
-                        mime = str(res_obj.get("mimeType") or "")
-                        uri_name = str(res_obj.get("uri") or f"mcp_{tool_name}_{idx}")
-                        try:
-                            stored = self.media_store.store_base64(
-                                str(res_obj["blob"]),
-                                filename=uri_name,
-                                mime_type=mime or None,
-                                conversation_id=conversation_id,
-                                source="mcp",
-                            )
-                            created_media.append(stored)
-                            normalized_parts.append(
-                                json.dumps(
-                                    {
-                                        "media_id": stored["id"],
-                                        "modality": stored["modality"],
-                                        "mime_type": stored["mime_type"],
-                                        "storage_uri": stored["storage_uri"],
-                                        "instruction": (
-                                            f"Call inspect_media(media_id_or_url='{stored['id']}', "
-                                            f"prompt='...', modality='{stored['modality']}') to inspect this media."
-                                        ),
-                                    }
-                                )
-                            )
-                        except Exception:
-                            normalized_parts.append(f"[MCP binary resource: {uri_name} ({mime})]")
-                    elif res_obj.get("text"):
-                        normalized_parts.append(str(res_obj["text"]))
+                kind = str(item.get("type") or "").lower()
+                if kind == "text":
+                    parts.append(str(item.get("text") or ""))
+                elif kind in {"image", "audio", "video"}:
+                    parts.append(f"[binary {kind} payload omitted; MIME type: {str(item.get('mimeType') or 'unknown')}]")
+                elif kind == "resource" and isinstance(item.get("resource"), dict):
+                    resource = item["resource"]
+                    if resource.get("text"):
+                        parts.append(str(resource["text"]))
+                    elif resource.get("blob"):
+                        parts.append(f"[binary resource omitted; MIME type: {str(resource.get('mimeType') or 'unknown')}]")
                     else:
-                        normalized_parts.append(json.dumps(res_obj, ensure_ascii=False)[:4000])
+                        parts.append(json.dumps(resource, ensure_ascii=False)[:4000])
                 else:
-                    # Strip any huge inline base64 data if media_store wasn't set
-                    safe_copy = {k: ("<omitted_binary>" if k in ("data", "blob") else v) for k, v in item.items()}
-                    normalized_parts.append(json.dumps(safe_copy, ensure_ascii=False))
-        else:
-            normalized_parts.append(json.dumps(res, ensure_ascii=False)[:12000])
+                    safe = {k: ("<omitted_binary>" if k in {"data", "blob"} else v) for k,v in item.items()}
+                    parts.append(json.dumps(safe, ensure_ascii=False)[:4000])
+        structured = response.get("structuredContent")
+        if structured is not None and not parts:
+            parts.append(json.dumps(structured, ensure_ascii=False)[:12000])
+        if not parts:
+            parts.append(json.dumps(response, ensure_ascii=False)[:12000])
+        output = "\n".join(part for part in parts if part).strip()
+        return {"ok": not is_error, "is_error": is_error, "detected_transport": detected,
+                "duration_ms": round((time.perf_counter()-started)*1000, 1),
+                "output": output[:24000] if output else "(empty MCP tool output)"}
 
-        structured = res.get("structuredContent")
-        if structured is not None and not normalized_parts:
-            normalized_parts.append(json.dumps(structured, ensure_ascii=False)[:12000])
 
-        output_text = "\n".join(p for p in normalized_parts if p).strip()
-        return {
-            "ok": not is_error,
-            "is_error": is_error,
-            "detected_transport": detected_transport,
-            "duration_ms": duration_ms,
-            "output": output_text[:24000] if output_text else "(empty MCP tool output)",
-            "media_assets": created_media,
-        }

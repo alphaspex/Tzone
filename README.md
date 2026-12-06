@@ -1,52 +1,40 @@
-# Loopiter — Multimodal AI Workspace
+# Tzone backend
 
-Loopiter is an ultra-lightweight, password-protected multimodal MCP agent designed for **Render Free Docker** (`tzone-web`, 512 MB RAM) and **Render Static Site** (`tzone-ui`, zero-build).
+The backend is limited to two capabilities:
 
-## Architecture Highlights
+1. Direct API calls to the NVIDIA Nemotron 3.5 Super VL 120B and Nemotron 3 Nano Omni 30B models.
+2. Full remote MCP connections: Streamable HTTP and legacy SSE negotiation, connection management, configuration import, GitHub MCP OAuth, tool discovery, and tool invocation.
 
-1. **SQLite Database**
-   - `backend/db.py` stores conversations, messages, MCP servers, and media metadata in SQLite. The deployed service uses the ephemeral `/tmp/loopiter.sqlite3` path, so data may be lost when the service restarts or redeploys.
+Conversation/message storage, agent orchestration and reasoning pipelines, custom HTTP tools, media upload/storage/inspection, and application-specific memory have been removed. MCP-returned binary payloads are omitted from the returned text; text and structured results are retained.
 
-2. **NVIDIA Nemotron Models with Strict Zero Native Reasoning**
-   - **Main Agent (`nvidia/nemotron-3.5-super-vl-120b-a12b`)**: Always enforces `reasoning_effort="none"` and `chat_template_kwargs={"enable_thinking": False}`, `tool_choice="auto"` (stripping invented arguments on zero-property tools), up to `131072` `max_tokens`, 100+ TPS unbuffered SSE streaming, and a thread-safe **30 RPM sliding-window pacer** with automatic HTTP `429` (`Retry-After` + backoff) retry.
-   - **On-Demand Perception (`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`)**: Always enforces `chat_template_kwargs={"enable_thinking": False}` and `reasoning_budget=-1`, exposed **exclusively** through the `inspect_media(media_id_or_url, prompt, modality)` tool for images (`png`/`jpeg`/`webp`/`gif`), audio (`wav`/`mp3`), and video (`mp4`).
+## API
 
-3. **Three Custom Reasoning Modes (Streamed Live via SSE)**
-   - `fast`: 2-call chain (`Call 1: Tactical Plan + Tool Calls` → execute tools → `Call 2: Streamed Final Answer`).
-   - `thinking`: 4-stage chain (`Stage 1: Planner` → `Stage 2: Executor` tool/media loop → `Stage 3: Critic/Verifier` with max 1 `REVISE` pass → `Stage 4: Final Synthesizer`).
-   - `ultra`: Deep multi-stage pipeline using the full Thinking workflow with a larger synthesis budget and stricter low-temperature final synthesis. All three modes require `NVIDIA_API_KEY`.
+All endpoints except health and the GitHub OAuth callback require X-Tzone-Password.
 
-4. **Pure-Python Remote MCP Client**
-   - Supports **Streamable HTTP (`2025-03-26+`)** and **Legacy HTTP+SSE (`2024-11-05`)** with automatic protocol detection, `mcpServers` JSON import, and live tool discovery/testing (no heavy `stdio` Node/uv runtimes).
+- GET /api/health
+- POST /api/auth
+- GET /api/status and GET /api/models
+- POST /api/models/call (direct model API call)
+- POST /api/chat and POST /api/chat/stream (compatibility aliases for direct model calls)
+- GET /api/mcp-servers
+- POST /api/mcp-servers and POST /api/mcp-servers/import
+- POST /api/mcp-servers/{id}/discover and /test-tool
+- POST /api/mcp-servers/{id}/oauth/start
+- PUT/PATCH/DELETE /api/mcp-servers/{id}
+- GET /api/oauth/github/callback
 
-5. **Memory-Safe Media Persistence (Hugging Face Storage Buckets + `hf-mount`)**
-   - Streams uploaded and MCP-returned media to `hf://buckets/<owner>/<bucket>/media/...` via `huggingface_hub` Storage Bucket API (`create_bucket`, `batch_bucket_files`, `download_bucket_files`) or `HF_BUCKET_MOUNT_DIR` (`hf-mount`), loading bytes **on demand only** inside `inspect_media` and releasing buffers immediately.
+## Environment variables
 
-## Environment Variables (`tzone-web` on Render)
+- NVIDIA_API_KEY
+- ACCESS_PASSWORD (required on Render to protect model and MCP endpoints)
+- GITHUB_OAUTH_CLIENT_ID
+- GITHUB_OAUTH_CLIENT_SECRET
+- GITHUB_OAUTH_REDIRECT_URI
+- UI_ORIGIN and ALLOWED_ORIGINS (optional CORS settings)
+- SQLITE_DB_PATH (optional; defaults to /tmp/loopiter.sqlite3)
 
-| Variable | Required | Description |
-|---|---|---|
-| `NVIDIA_API_KEY` | Yes (for `fast`/`thinking`) | NVIDIA NIM API key for Nemotron 120B & Nano Omni 30B |
-| `ACCESS_PASSWORD` | Required on Render | Strong UI/API password, stored as a Render secret; `okok` is local-development fallback only |
-| `SQLITE_DB_PATH` | Optional | Local SQLite fallback path (defaults to `/tmp/tzone.db`) |
-| `HF_BUCKET_AUTO_CREATE` | Optional | Set to `0` when using an already-provisioned bucket |
-| `HF_TOKEN` | Required for bucket storage | Hugging Face token with write access to the configured private bucket |
-| `HF_BUCKET_ID` | Required for bucket storage | Existing Hugging Face bucket `<owner>/<bucket>` |
-| `HF_BUCKET_MOUNT_DIR` | Optional | Local mount path when running `hf-mount` |
-| `UI_ORIGIN` | Optional | Allowed CORS frontend origin (defaults to `https://tzone-ui.onrender.com`) |
-| `VERCEL_MCP_TOKEN` | Optional | Provider MCP bearer credential; Vercel MCP may still require OAuth/trusted-client authorization |
-| `RENDER_MCP_TOKEN` | Optional | Render API key used as a Bearer credential for its official MCP endpoint |
-| `HF_MCP_TOKEN` | Optional | Dedicated Hugging Face MCP credential; kept separate from `HF_TOKEN` used by bucket media storage |
+## Tests
 
-The provider MCP entries can be added from **MCP & Tools → Connect provider MCPs**. Each secret stays in Render and is expanded only in memory by the backend. A single dot (`.`) means “not configured yet”; it is never sent to the provider.
+Run: python -m unittest discover -s backend/tests -p "test_*.py" -v
 
-## Chat UX
-
-- User messages can be edited and continued from that exact point. Loopiter keeps the edited user turn and removes later turns before generating again.
-- The chat layout adapts to phones and tablets with an off-canvas conversation drawer and touch-sized composer controls.
-
-## Running Tests Locally
-
-```bash
-python3 -m unittest discover -s backend/tests -p "test_*.py" -v
-```
+Runtime dependencies are Python's standard library only.

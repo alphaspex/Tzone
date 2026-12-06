@@ -1,15 +1,6 @@
-"""Security utilities for Tzone backend:
-- Outbound SSRF protection (DNS + IP validation + safe redirect handler)
-- Secret HTTP header masking and non-destructive masked update merging
-- Short-lived HMAC signatures for browser media preview streaming
-"""
+"""SSRF protection and HTTP-header secret masking for remote MCP connections."""
 from __future__ import annotations
-
-import hashlib
-import hmac
-import ipaddress
-import socket
-import time
+import ipaddress, socket
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, HTTPHandler, OpenerDirector, Request, build_opener
@@ -255,25 +246,3 @@ def merge_masked_headers(
     return merged
 
 
-def sign_media_access(media_id: str, secret: str, ttl_seconds: int = 7200) -> tuple[str, int]:
-    """Generate a short-lived HMAC signature so <img/audio/video> tags can stream media."""
-    exp = int(time.time()) + max(60, int(ttl_seconds))
-    msg = f"{media_id}:{exp}".encode("utf-8")
-    key = hashlib.sha256(f"tzone-media:{secret}".encode("utf-8")).digest()
-    sig = hmac.new(key, msg, hashlib.sha256).hexdigest()
-    return sig, exp
-
-
-def verify_media_access(media_id: str, sig: str, exp_raw: str, secret: str) -> bool:
-    if not sig or not exp_raw:
-        return False
-    try:
-        exp = int(exp_raw)
-    except ValueError:
-        return False
-    if exp < int(time.time()):
-        return False
-    msg = f"{media_id}:{exp}".encode("utf-8")
-    key = hashlib.sha256(f"tzone-media:{secret}".encode("utf-8")).digest()
-    expected = hmac.new(key, msg, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, expected)
