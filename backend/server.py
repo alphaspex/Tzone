@@ -128,10 +128,10 @@ def _github_mcp_oauth_metadata(
 
     attrs: dict[str, str] = {}
     for match in re.finditer(
-        r'([A-Za-z0-9_-]+)\s*=\s*("([^"]*)"|[^,\s]+)',
+        r'([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^,\s]+))',
         challenge,
     ):
-        attrs[match.group(1).lower()] = match.group(3) or match.group(4)
+        attrs[match.group(1).lower()] = match.group(2) or match.group(3)
     resource_match = re.search(
         r'resource_metadata\s*=\s*"?([^",\s]+)"?',
         challenge,
