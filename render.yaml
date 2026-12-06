@@ -17,8 +17,6 @@ services:
         value: https://tzone-web.onrender.com/api/oauth/github/callback
       - key: VERCEL_MCP_TOKEN
         value: .
-      - key: CLOUDFLARE_MCP_TOKEN
-        value: .
       - key: RENDER_MCP_TOKEN
         value: .
       - key: HF_MCP_TOKEN
