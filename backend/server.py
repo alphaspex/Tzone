@@ -12,15 +12,22 @@ from __future__ import annotations
 
 from email.parser import BytesParser
 from email.policy import default as email_default_policy
+import base64
+import hashlib
+import html
 import io
 import json
 import os
+import secrets
 import socket
 import threading
 import traceback
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
+from urllib.request import Request, urlopen
 
 from agent_engine import REASONING_MODES, AgentEngine
 from custom_tools import execute_custom_http_tool, validate_custom_tool_definition
@@ -56,6 +63,14 @@ if not ACCESS_PASSWORD:
     ACCESS_PASSWORD = "okok"  # Local-development compatibility only.
 
 MAX_JSON_BODY_BYTES = 4 * 1024 * 1024
+
+
+def _github_oauth_redirect_uri() -> str:
+    configured = os.environ.get("GITHUB_OAUTH_REDIRECT_URI", "").strip()
+    if configured:
+        return configured
+    public_base = (os.environ.get("RENDER_EXTERNAL_URL") or "https://tzone-web.onrender.com").strip().rstrip("/")
+    return f"{public_base}/api/oauth/github/callback"
 
 
 class LimitedStream(io.RawIOBase):
@@ -171,6 +186,16 @@ class Handler(BaseHTTPRequestHandler):
     def allow_loopback_test(self) -> bool:
         return bool(self.svc.get("_allow_loopback_test", False))
 
+    def log_message(self, fmt: str, *args: Any) -> None:
+        # OAuth callback URLs contain short-lived authorization codes and state values.
+        if self.path.startswith("/api/oauth/github/callback"):
+            print(
+                f"{self.address_string()} - - [{self.log_date_time_string()}] GitHub OAuth callback",
+                flush=True,
+            )
+            return
+        super().log_message(fmt, *args)
+
     def send_cors_headers(self) -> None:
         origin = self.headers.get("Origin")
         if _is_allowed_origin(origin):
@@ -260,6 +285,8 @@ class Handler(BaseHTTPRequestHandler):
                 "rpm_window_used": GLOBAL_NIM_PACER.current_window_count(),
             },
             "reasoning_modes": list(REASONING_MODES),
+            "github_oauth_configured": bool(os.environ.get("GITHUB_OAUTH_CLIENT_ID") and os.environ.get("GITHUB_OAUTH_CLIENT_SECRET")),
+            "github_oauth_redirect_uri": _github_oauth_redirect_uri(),
         }
 
     # ------------------------------------------------------------------
@@ -283,6 +310,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_html(200, f.read())
             else:
                 self.send_html(200, "<h1>Tzone Backend Running</h1>")
+            return
+
+        if path == "/api/oauth/github/callback":
+            self._handle_github_oauth_callback(query)
             return
 
         if path == "/api/health":
@@ -368,6 +399,15 @@ class Handler(BaseHTTPRequestHandler):
 
         if not self.require_auth():
             return
+
+        if path.startswith("/api/mcp-servers/") and path.endswith("/oauth/start"):
+            parts = path.split("/")
+            if len(parts) == 6:
+                payload = self.read_payload()
+                if payload is None:
+                    return
+                self._handle_start_github_oauth(unquote(parts[3]))
+                return
 
         if path == "/api/media/upload":
             self._handle_media_upload()
@@ -686,6 +726,226 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------------
     # MCP & Custom Tool Handlers
     # ------------------------------------------------------------------
+    def _github_oauth_result_page(
+        self, *, success: bool, message: str, login: str = "", status: int = 200
+    ) -> None:
+        payload = json.dumps(
+            {
+                "type": "tzone-github-oauth",
+                "success": success,
+                "login": login,
+                "message": message,
+            },
+            ensure_ascii=False,
+        ).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        target_origin = json.dumps(UI_ORIGIN)
+        title = "GitHub connected" if success else "GitHub connection not completed"
+        page = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · Tzone</title>
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1118;color:#e5edf5;font:15px system-ui,sans-serif}}
+main{{max-width:460px;margin:24px;padding:28px;border:1px solid #273443;border-radius:16px;background:#111b26}}
+h1{{font-size:22px;margin:0 0 10px}}p{{color:#b4c1ce;line-height:1.55}}a{{color:#5eead4}}</style></head>
+<body><main><h1>{title}</h1><p>{html.escape(message)}</p><p>You can close this window and return to Tzone.</p>
+<a href="{html.escape(UI_ORIGIN, quote=True)}" target="_blank" rel="noopener noreferrer">Return to Tzone</a></main>
+<script>
+try {{
+  if (window.opener) {{
+    window.opener.postMessage({payload}, {target_origin});
+    window.close();
+  }}
+}} catch (_e) {{}}
+</script></body></html>"""
+        self.send_html(status, page)
+
+    def _handle_start_github_oauth(self, server_id: str) -> None:
+        client_id = os.environ.get("GITHUB_OAUTH_CLIENT_ID", "").strip()
+        client_secret = os.environ.get("GITHUB_OAUTH_CLIENT_SECRET", "").strip()
+        if not client_id or not client_secret:
+            self.send_json(
+                503,
+                {
+                    "error": (
+                        "GitHub OAuth is not configured yet. Add GITHUB_OAUTH_CLIENT_ID and "
+                        "GITHUB_OAUTH_CLIENT_SECRET to the tzone-web Render service."
+                    ),
+                    "callback_url": _github_oauth_redirect_uri(),
+                },
+            )
+            return
+
+        server = self.db.get_mcp_server(server_id, include_raw_secrets=True)
+        if not server:
+            self.send_json(404, {"error": "MCP server not found."})
+            return
+        parsed = urlparse(server.get("url") or "")
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "api.githubcopilot.com"
+            or parsed.path.rstrip("/") != "/mcp"
+        ):
+            self.send_json(400, {"error": "GitHub OAuth is only enabled for https://api.githubcopilot.com/mcp/."})
+            return
+
+        state = secrets.token_urlsafe(32)
+        code_verifier = secrets.token_urlsafe(64)
+        code_challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(code_verifier.encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        expires_at = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat().replace("+00:00", "Z")
+        self.db.create_github_oauth_state(state, server_id, code_verifier, expires_at)
+
+        redirect_uri = _github_oauth_redirect_uri()
+        scopes = os.environ.get("GITHUB_OAUTH_SCOPES", "repo read:org read:user").strip()
+        params = {
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "scope": scopes,
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+        authorization_url = "https://github.com/login/oauth/authorize?" + urlencode(params)
+        self.send_json(200, {"authorization_url": authorization_url})
+
+    def _handle_github_oauth_callback(self, query: dict[str, list[str]]) -> None:
+        state = (query.get("state") or [""])[0]
+        code = (query.get("code") or [""])[0]
+        oauth_error = (query.get("error") or [""])[0]
+        if not state or len(state) > 256:
+            self._github_oauth_result_page(
+                success=False, status=400, message="The authorization state is missing or invalid. Start again from Tzone."
+            )
+            return
+
+        saved_state = self.db.consume_github_oauth_state(state)
+        if not saved_state:
+            self._github_oauth_result_page(
+                success=False, status=400, message="This sign-in request has expired or was already used. Start again from Tzone."
+            )
+            return
+        if oauth_error:
+            self._github_oauth_result_page(
+                success=False, status=400, message="GitHub authorization was cancelled or denied."
+            )
+            return
+        if not code or len(code) > 2048:
+            self._github_oauth_result_page(
+                success=False, status=400, message="GitHub did not return a valid authorization code. Start again from Tzone."
+            )
+            return
+
+        client_id = os.environ.get("GITHUB_OAUTH_CLIENT_ID", "").strip()
+        client_secret = os.environ.get("GITHUB_OAUTH_CLIENT_SECRET", "").strip()
+        if not client_id or not client_secret:
+            self._github_oauth_result_page(
+                success=False, status=503, message="GitHub OAuth is not configured on the Tzone backend."
+            )
+            return
+
+        redirect_uri = _github_oauth_redirect_uri()
+        token_request = Request(
+            "https://github.com/login/oauth/access_token",
+            data=urlencode(
+                {
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "code_verifier": saved_state["code_verifier"],
+                }
+            ).encode("utf-8"),
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": "Tzone-MCP-OAuth",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(token_request, timeout=20) as response:
+                token_payload = json.loads(response.read(65536).decode("utf-8"))
+        except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError):
+            self._github_oauth_result_page(
+                success=False, status=502, message="GitHub token exchange failed. Check the OAuth App credentials and callback URL, then try again."
+            )
+            return
+
+        access_token = token_payload.get("access_token") if isinstance(token_payload, dict) else None
+        if not isinstance(access_token, str) or not access_token.strip():
+            self._github_oauth_result_page(
+                success=False, status=502, message="GitHub did not issue an access token. Check the OAuth App settings and try again."
+            )
+            return
+
+        user_request = Request(
+            "https://api.github.com/user",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "Tzone-MCP-OAuth",
+            },
+        )
+        try:
+            with urlopen(user_request, timeout=20) as response:
+                github_user = json.loads(response.read(65536).decode("utf-8"))
+        except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError):
+            self._github_oauth_result_page(
+                success=False, status=502, message="GitHub issued a token, but Tzone could not verify the GitHub account."
+            )
+            return
+
+        login = str(github_user.get("login") or "").strip()[:80]
+        server = self.db.get_mcp_server(saved_state["server_id"], include_raw_secrets=True)
+        if not server or (server.get("url") or "").rstrip("/") != "https://api.githubcopilot.com/mcp":
+            self._github_oauth_result_page(
+                success=False, status=404, message="The GitHub MCP server was removed or changed. Re-add it in Tzone and connect again."
+            )
+            return
+
+        headers = dict(server.get("headers") or {})
+        headers["Authorization"] = f"Bearer {access_token.strip()}"
+        self.db.upsert_mcp_server(
+            server_id=server["id"],
+            name=server["name"],
+            url=server["url"],
+            transport=server.get("transport") or "auto",
+            headers=headers,
+            enabled=bool(server.get("enabled", True)),
+        )
+
+        discovery_message = "GitHub authorization was saved. Refresh tools in Tzone if they are not listed yet."
+        try:
+            disc = self.mcp_client.discover_tools(
+                url=server["url"],
+                headers=headers,
+                transport=server.get("transport") or "auto",
+                _allow_loopback_test=self.allow_loopback_test,
+            )
+            self.db.update_mcp_discovery(
+                server["id"],
+                detected_transport=disc.get("detected_transport"),
+                protocol_version=disc.get("protocol_version"),
+                tools=disc.get("tools") or [],
+                status="ok",
+            )
+            discovery_message = f"Connected as @{login}. GitHub tools have been discovered."
+        except (MCPClientError, SSRFBlockedError, ValueError) as exc:
+            self.db.update_mcp_discovery(
+                server["id"],
+                detected_transport=server.get("detected_transport"),
+                protocol_version=server.get("protocol_version"),
+                tools=None,
+                status="error",
+                error=str(exc),
+            )
+
+        self._github_oauth_result_page(
+            success=True,
+            login=login,
+            message=discovery_message,
+        )
+
     def _handle_upsert_mcp_server(self, payload: dict[str, Any]) -> None:
         try:
             name = str(payload.get("name") or "").strip()
