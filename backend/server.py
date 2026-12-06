@@ -1004,7 +1004,7 @@ try {{
         saved_state = self.db.consume_github_oauth_state(state)
         if not saved_state:
             self._github_oauth_result_page(
-                success=False, status=400, message="This sign-in request has expired or was already used. Start again from Tzone."
+                success=False, status=400, message="This sign-in request has expired or was already used. Start again from Loopiter."
             )
             return
         if oauth_error:
@@ -1014,7 +1014,7 @@ try {{
             return
         if not code or len(code) > 2048:
             self._github_oauth_result_page(
-                success=False, status=400, message="GitHub did not return a valid authorization code. Start again from Tzone."
+                success=False, status=400, message="GitHub did not return a valid authorization code. Start again from Loopiter."
             )
             return
 
@@ -1058,7 +1058,7 @@ try {{
             headers={
                 "Accept": "application/json",
                 "Content-Type": "application/x-www-form-urlencoded",
-                "User-Agent": "Tzone-MCP-OAuth",
+                "User-Agent": "Loopiter-MCP-OAuth",
             },
             method="POST",
         )
@@ -1083,7 +1083,7 @@ try {{
             headers={
                 "Authorization": f"Bearer {access_token}",
                 "Accept": "application/vnd.github+json",
-                "User-Agent": "Tzone-MCP-OAuth",
+                "User-Agent": "Loopiter-MCP-OAuth",
             },
         )
         try:
