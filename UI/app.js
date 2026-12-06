@@ -18,6 +18,7 @@
     customTools: [],
     editingMcpId: null,
     editingCustomToolId: null,
+    editingMessageId: null,
     busy: false,
     convFilter: "",
     githubOAuthListenerBound: false,
@@ -239,8 +240,8 @@
             <div class="brand-cluster">
               <div class="brand-mark">TZ</div>
               <div>
-                <div class="brand-title">Tzone Agent</div>
-                <div class="brand-sub">Nemotron 120B · Omni 30B</div>
+                <div class="brand-title">Tzone</div>
+                <div class="brand-sub">Your AI workspace</div>
               </div>
             </div>
             <button id="sign-out-btn" class="btn-ghost" title="Lock session" aria-label="Lock session">Lock</button>
@@ -254,6 +255,7 @@
             <div class="telemetry-pills" id="telemetry-pills"></div>
           </div>
         </aside>
+        <button type="button" class="sidebar-backdrop" id="sidebar-backdrop" aria-label="Close conversations"></button>
 
         <main class="chat-main" id="chat-main">
           <header class="topbar">
@@ -472,6 +474,7 @@
   }
 
   async function selectConversation(convId) {
+    document.getElementById("workspace")?.classList.remove("sidebar-open");
     if (!convId) {
       state.activeConversationId = null;
       state.activeMessages = [];
@@ -601,13 +604,25 @@
                </div>`
             : "";
 
+        const editing = isUser && state.editingMessageId === m.id;
+        const actionsHtml = isUser && !editing
+          ? `<div class="message-actions"><button type="button" class="message-action" data-edit-message="${escapeHtml(m.id)}" aria-label="Edit message">Edit</button></div>`
+          : "";
+        const contentHtml = editing
+          ? `<textarea class="message-edit-input" data-edit-input="${escapeHtml(m.id)}" rows="3">${escapeHtml(m.content)}</textarea>
+             <div class="message-edit-actions">
+               <button type="button" class="btn-secondary" data-cancel-edit-message="${escapeHtml(m.id)}">Cancel</button>
+               <button type="button" class="btn-primary" data-save-edit-message="${escapeHtml(m.id)}">Save &amp; continue</button>
+             </div>`
+          : `<div class="msg-bubble ${isUser ? "" : "md-content"}">${isUser ? escapeHtml(m.content) : renderMarkdown(m.content)}</div>`;
         return `
-          <div class="msg-row ${isUser ? "user" : "assistant"}">
+          <div class="msg-row ${isUser ? "user" : "assistant"}" data-message-id="${escapeHtml(m.id || "")}">
             <div class="msg-avatar">${isUser ? "YOU" : "TZ"}</div>
             <div class="msg-body">
               ${mediaHtml}
               ${traceHtml}
-              <div class="msg-bubble ${isUser ? "" : "md-content"}">${isUser ? escapeHtml(m.content) : renderMarkdown(m.content)}</div>
+              ${contentHtml}
+              ${actionsHtml}
               ${metaHtml}
             </div>
           </div>`;
@@ -676,37 +691,69 @@
   // ------------------------------------------------------------------
   // Live SSE Chat Submission
   // ------------------------------------------------------------------
-  async function handleSendPrompt() {
+  async function handleSendPrompt(options = {}) {
     const textarea = document.getElementById("prompt-textarea");
     const sendBtn = document.getElementById("send-message-btn");
     if (!textarea || state.busy) return;
 
-    const promptText = textarea.value.trim();
-    const mediaIds = state.pendingAttachments.map((m) => m.id);
+    const editMessageId = options.editMessageId || null;
+    const editingMessage = editMessageId
+      ? state.activeMessages.find((m) => m.id === editMessageId && m.role === "user")
+      : null;
+    const editInput = editMessageId
+      ? document.querySelector(`[data-edit-input="${CSS.escape(editMessageId)}"]`)
+      : null;
+    const promptText = editMessageId ? (editInput?.value || "").trim() : textarea.value.trim();
+    const mediaIds = editMessageId
+      ? (editingMessage?.media_ids || [])
+      : state.pendingAttachments.map((m) => m.id);
     if (!promptText && !mediaIds.length) return;
+    if (editMessageId && !editingMessage) return;
 
     state.busy = true;
     sendBtn.disabled = true;
-    textarea.value = "";
-    textarea.style.height = "auto";
-    state.pendingAttachments = [];
-    renderPendingAttachments();
+    if (!editMessageId) {
+      textarea.value = "";
+      textarea.style.height = "auto";
+      state.pendingAttachments = [];
+      renderPendingAttachments();
+    }
 
-    // Remove empty hero if visible
     const container = document.getElementById("messages-inner");
     const viewport = document.getElementById("messages-viewport");
-    container?.querySelector(".empty-hero")?.remove();
-
-    // Optimistic user row
-    const userRow = document.createElement("div");
-    userRow.className = "msg-row user";
-    userRow.innerHTML = `
-      <div class="msg-avatar">YOU</div>
-      <div class="msg-body">
-        ${renderMediaStripHtml(mediaIds)}
-        <div class="msg-bubble">${escapeHtml(promptText || "(Attached media)")}</div>
-      </div>`;
-    container.appendChild(userRow);
+    if (editMessageId) {
+      try {
+        const patchResp = await apiFetch(`/api/messages/${encodeURIComponent(editMessageId)}`, {
+          method: "PATCH",
+          json: { content: promptText },
+        });
+        const patchData = await patchResp.json();
+        if (!patchResp.ok || !patchData.conversation) {
+          throw new Error(patchData.error || "Could not save the edited message.");
+        }
+        state.activeMessages = patchData.conversation.messages || [];
+        state.editingMessageId = null;
+        renderMessagesView();
+      } catch (err) {
+        state.busy = false;
+        sendBtn.disabled = false;
+        alert(`Could not save edit: ${err.message}`);
+        renderMessagesView();
+        return;
+      }
+    } else {
+      // Optimistic user row
+      container?.querySelector(".empty-hero")?.remove();
+      const userRow = document.createElement("div");
+      userRow.className = "msg-row user";
+      userRow.innerHTML = `
+        <div class="msg-avatar">YOU</div>
+        <div class="msg-body">
+          ${renderMediaStripHtml(mediaIds)}
+          <div class="msg-bubble">${escapeHtml(promptText || "(Attached media)")}</div>
+        </div>`;
+      container.appendChild(userRow);
+    }
 
     // Live assistant streaming row
     const asstRow = document.createElement("div");
@@ -747,7 +794,7 @@
         if (data.conversation_id && state.activeConversationId !== data.conversation_id) {
           state.activeConversationId = data.conversation_id;
         }
-        if (data.user_message) {
+        if (data.user_message && !state.activeMessages.some((m) => m.id === data.user_message.id)) {
           state.activeMessages.push(data.user_message);
         }
       } else if (eventName === "pace") {
@@ -861,8 +908,9 @@
         method: "POST",
         json: {
           conversation_id: state.activeConversationId,
-          prompt: promptText,
-          media_ids: mediaIds,
+          prompt: editMessageId ? "" : promptText,
+          media_ids: editMessageId ? [] : mediaIds,
+          reuse_user_message_id: editMessageId || undefined,
           mode: state.mode,
           max_tokens: state.maxTokens,
           temperature: state.temperature,
@@ -977,6 +1025,21 @@
 
     pane.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:14px">
+        <section class="card-section provider-connect-section">
+          <h3>Connect provider MCPs</h3>
+          <p class="provider-note">Add the official remote endpoints. Paste each credential into the matching Render variable shown below, then tap the provider again to discover tools.</p>
+          <div class="provider-presets">
+            <button type="button" class="btn-secondary" data-connect-provider="vercel">＋ Vercel</button>
+            <button type="button" class="btn-secondary" data-connect-provider="cloudflare">＋ Cloudflare</button>
+            <button type="button" class="btn-secondary" data-connect-provider="render">＋ Render</button>
+            <button type="button" class="btn-secondary" data-connect-provider="huggingface">＋ Hugging Face</button>
+          </div>
+          <div class="provider-env-list">
+            <code>VERCEL_MCP_TOKEN</code><code>CLOUDFLARE_MCP_TOKEN</code><code>RENDER_MCP_TOKEN</code><code>HF_MCP_TOKEN</code>
+          </div>
+          <p class="provider-auth-note">Cloudflare and Render support bearer API tokens. Vercel and Hugging Face may require their OAuth/browser sign-in flow; a token alone is not guaranteed to authorize every MCP tool.</p>
+          <div id="mcp-provider-feedback" class="status-feedback" style="margin:0"></div>
+        </section>
         <form id="mcp-form" class="card-section">
           <h3>${editing ? `Edit MCP server: ${escapeHtml(editing.name)}` : "Connect an MCP server"}</h3>
           <p style="margin:0 0 12px;color:var(--text-secondary);font-size:12.5px">
@@ -1326,11 +1389,14 @@
       renderAppShell();
     });
 
+    const closeMobileSidebar = () => document.getElementById("workspace")?.classList.remove("sidebar-open");
     document.getElementById("mobile-sidebar-btn")?.addEventListener("click", () => {
-      document.getElementById("sidebar")?.classList.toggle("open");
+      document.getElementById("workspace")?.classList.toggle("sidebar-open");
     });
+    document.getElementById("sidebar-backdrop")?.addEventListener("click", closeMobileSidebar);
 
     document.getElementById("new-chat-btn")?.addEventListener("click", () => {
+      closeMobileSidebar();
       selectConversation(null);
       document.getElementById("prompt-textarea")?.focus();
     });
@@ -1384,6 +1450,26 @@
 
     // Messages area clicks (starter chips + code copy)
     document.getElementById("messages-inner")?.addEventListener("click", (e) => {
+      const editButton = e.target.closest("[data-edit-message]");
+      if (editButton) {
+        state.editingMessageId = editButton.dataset.editMessage;
+        renderMessagesView();
+        const editArea = document.querySelector(`[data-edit-input="${CSS.escape(state.editingMessageId)}"]`);
+        editArea?.focus();
+        editArea?.setSelectionRange(editArea.value.length, editArea.value.length);
+        return;
+      }
+      const cancelEdit = e.target.closest("[data-cancel-edit-message]");
+      if (cancelEdit) {
+        state.editingMessageId = null;
+        renderMessagesView();
+        return;
+      }
+      const saveEdit = e.target.closest("[data-save-edit-message]");
+      if (saveEdit) {
+        handleSendPrompt({ editMessageId: saveEdit.dataset.saveEditMessage });
+        return;
+      }
       const starter = e.target.closest("[data-starter]");
       if (starter) {
         const ta = document.getElementById("prompt-textarea");
@@ -1528,6 +1614,33 @@
       if (e.target.closest("#ct-cancel-edit-btn")) {
         state.editingCustomToolId = null;
         renderCustomToolsPane();
+        return;
+      }
+
+      const providerBtn = e.target.closest("[data-connect-provider]");
+      if (providerBtn) {
+        const provider = providerBtn.dataset.connectProvider;
+        const feedback = document.getElementById("mcp-provider-feedback");
+        providerBtn.disabled = true;
+        if (feedback) feedback.textContent = "Adding provider and checking MCP tools…";
+        try {
+          const resp = await apiFetch("/api/mcp-servers/providers", {
+            method: "POST",
+            json: { provider },
+          });
+          const data = await resp.json();
+          if (!resp.ok) throw new Error(data.error || "Could not configure provider.");
+          const listRes = await apiFetch("/api/mcp-servers").then((r) => r.json());
+          state.mcpServers = listRes.mcp_servers || [];
+          updateToolsBadge();
+          renderMcpPane();
+          const fb = document.getElementById("mcp-provider-feedback");
+          if (fb) fb.textContent = data.message || data.note || "Provider updated.";
+        } catch (err) {
+          if (feedback) feedback.textContent = err.message;
+        } finally {
+          providerBtn.disabled = false;
+        }
         return;
       }
 
