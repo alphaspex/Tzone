@@ -19,6 +19,7 @@ import io
 import json
 import os
 import secrets
+import re
 import socket
 import threading
 import traceback
@@ -46,6 +47,7 @@ from security import (
     sign_media_access,
     validate_outbound_url,
     verify_media_access,
+    open_safe_url,
 )
 
 UI_ORIGIN = os.environ.get("UI_ORIGIN", "https://tzone-ui.onrender.com").strip().rstrip("/")
@@ -71,6 +73,131 @@ def _github_oauth_redirect_uri() -> str:
         return configured
     public_base = (os.environ.get("RENDER_EXTERNAL_URL") or "https://tzone-web.onrender.com").strip().rstrip("/")
     return f"{public_base}/api/oauth/github/callback"
+
+
+def _fetch_oauth_json(url: str, *, allow_loopback_test: bool = False) -> dict[str, Any]:
+    clean_url = validate_outbound_url(url, _allow_loopback_test=allow_loopback_test)
+    if urlparse(clean_url).scheme != "https":
+        raise ValueError("OAuth discovery endpoints must use HTTPS.")
+    request = Request(
+        clean_url,
+        headers={"Accept": "application/json", "User-Agent": "Tzone-MCP-OAuth"},
+    )
+    with open_safe_url(request, timeout=15, _allow_loopback_test=allow_loopback_test) as response:
+        payload = json.loads(response.read(131072).decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("OAuth discovery endpoint returned an invalid JSON document.")
+    return payload
+
+
+def _github_mcp_oauth_metadata(
+    mcp_url: str, *, allow_loopback_test: bool = False
+) -> dict[str, Any]:
+    """Discover the authorization server advertised by GitHub's MCP 401 challenge."""
+    clean_mcp_url = validate_outbound_url(mcp_url, _allow_loopback_test=allow_loopback_test)
+    init_body = {
+        "jsonrpc": "2.0",
+        "id": "tzone-oauth-discovery",
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "tzone-agent", "version": "2.0.0"},
+        },
+    }
+    request = Request(
+        clean_mcp_url,
+        data=json.dumps(init_body).encode("utf-8"),
+        method="POST",
+        headers={
+            "User-Agent": "TzoneMCPClient/2.0",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-03-26",
+        },
+    )
+    try:
+        with open_safe_url(request, timeout=15, _allow_loopback_test=allow_loopback_test) as response:
+            raise ValueError(
+                f"GitHub MCP returned HTTP {response.status} without requesting authorization."
+            )
+    except HTTPError as exc:
+        if exc.code != 401:
+            raise ValueError(f"GitHub MCP OAuth discovery expected HTTP 401, got HTTP {exc.code}.") from exc
+        challenge = exc.headers.get("WWW-Authenticate", "")
+
+    attrs = {
+        key.lower(): value.strip('"')
+        for key, value in re.findall(
+            r'([A-Za-z0-9_-]+)\\s*=\\s*("([^"]*)"|[^,\\s]+)',
+            challenge,
+        )
+        for value in [value if value.startswith('"') else value]
+    }
+    # Parse the challenge separately to handle quoted and unquoted auth parameters.
+    resource_match = re.search(
+        r'resource_metadata\\s*=\\s*"?([^",\\s]+)"?',
+        challenge,
+        flags=re.IGNORECASE,
+    )
+    if not resource_match:
+        raise ValueError(
+            "GitHub MCP returned 401 without a resource_metadata URL in WWW-Authenticate; "
+            "Tzone cannot safely identify the authorization server."
+        )
+    resource_metadata_url = resource_match.group(1)
+    resource_metadata = _fetch_oauth_json(
+        resource_metadata_url, allow_loopback_test=allow_loopback_test
+    )
+    issuers = resource_metadata.get("authorization_servers")
+    if not isinstance(issuers, list) or not issuers or not isinstance(issuers[0], str):
+        raise ValueError("GitHub OAuth protected-resource metadata did not list an authorization server.")
+
+    issuer = issuers[0].rstrip("/")
+    parsed_issuer = urlparse(issuer)
+    if parsed_issuer.scheme != "https" or not parsed_issuer.netloc:
+        raise ValueError("GitHub OAuth issuer must be an HTTPS URL.")
+    issuer_origin = f"{parsed_issuer.scheme}://{parsed_issuer.netloc}"
+    issuer_path = parsed_issuer.path.rstrip("/")
+    metadata_urls = [
+        f"{issuer_origin}/.well-known/oauth-authorization-server{issuer_path}",
+        f"{issuer}/.well-known/openid-configuration",
+        f"{issuer_origin}/.well-known/openid-configuration{issuer_path}",
+    ]
+    authorization_metadata = None
+    last_error: Exception | None = None
+    for metadata_url in metadata_urls:
+        try:
+            authorization_metadata = _fetch_oauth_json(
+                metadata_url, allow_loopback_test=allow_loopback_test
+            )
+            break
+        except Exception as exc:
+            last_error = exc
+    if not authorization_metadata:
+        raise ValueError(
+            f"Could not load GitHub authorization-server metadata: {last_error or 'no metadata endpoint found'}"
+        )
+
+    authorization_endpoint = authorization_metadata.get("authorization_endpoint")
+    token_endpoint = authorization_metadata.get("token_endpoint")
+    if not isinstance(authorization_endpoint, str) or not isinstance(token_endpoint, str):
+        raise ValueError("GitHub OAuth metadata is missing authorization_endpoint or token_endpoint.")
+    for endpoint in (authorization_endpoint, token_endpoint):
+        validate_outbound_url(endpoint, _allow_loopback_test=allow_loopback_test)
+        if urlparse(endpoint).scheme != "https":
+            raise ValueError("GitHub OAuth endpoints must use HTTPS.")
+
+    scopes = attrs.get("scope") or os.environ.get("GITHUB_OAUTH_SCOPES", "repo read:org read:user").strip()
+    resource = resource_metadata.get("resource") or clean_mcp_url
+    return {
+        "issuer": issuer,
+        "authorization_endpoint": authorization_endpoint,
+        "token_endpoint": token_endpoint,
+        "resource": resource,
+        "scope": scopes,
+        "token_auth_methods": authorization_metadata.get("token_endpoint_auth_methods_supported") or [],
+    }
 
 
 class LimitedStream(io.RawIOBase):
@@ -787,6 +914,14 @@ try {{
             self.send_json(400, {"error": "GitHub OAuth is only enabled for https://api.githubcopilot.com/mcp/."})
             return
 
+        try:
+            oauth_metadata = _github_mcp_oauth_metadata(
+                server["url"], allow_loopback_test=self.allow_loopback_test
+            )
+        except (HTTPError, URLError, TimeoutError, ValueError, SSRFBlockedError) as exc:
+            self.send_json(502, {"error": f"Could not discover GitHub OAuth endpoints: {exc}"})
+            return
+
         state = secrets.token_urlsafe(32)
         code_verifier = secrets.token_urlsafe(64)
         code_challenge = base64.urlsafe_b64encode(
@@ -796,16 +931,16 @@ try {{
         self.db.create_github_oauth_state(state, server_id, code_verifier, expires_at)
 
         redirect_uri = _github_oauth_redirect_uri()
-        scopes = os.environ.get("GITHUB_OAUTH_SCOPES", "repo read:org read:user").strip()
         params = {
             "client_id": client_id,
             "redirect_uri": redirect_uri,
-            "scope": scopes,
+            "scope": oauth_metadata["scope"],
             "state": state,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
+            "resource": oauth_metadata["resource"],
         }
-        authorization_url = "https://github.com/login/oauth/authorize?" + urlencode(params)
+        authorization_url = oauth_metadata["authorization_endpoint"] + "?" + urlencode(params)
         self.send_json(200, {"authorization_url": authorization_url})
 
     def _handle_github_oauth_callback(self, query: dict[str, list[str]]) -> None:
@@ -843,18 +978,35 @@ try {{
             )
             return
 
+        server = self.db.get_mcp_server(saved_state["server_id"], include_raw_secrets=True)
+        if not server or (server.get("url") or "").rstrip("/") != "https://api.githubcopilot.com/mcp":
+            self._github_oauth_result_page(
+                success=False, status=404, message="The GitHub MCP server was removed or changed. Re-add it in Tzone and connect again."
+            )
+            return
+
+        try:
+            oauth_metadata = _github_mcp_oauth_metadata(
+                server["url"], allow_loopback_test=self.allow_loopback_test
+            )
+        except (HTTPError, URLError, TimeoutError, ValueError, SSRFBlockedError):
+            self._github_oauth_result_page(
+                success=False, status=502, message="Tzone could not rediscover GitHub's OAuth token endpoint. Start the connection again."
+            )
+            return
+
         redirect_uri = _github_oauth_redirect_uri()
+        token_params = {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "code": code,
+            "redirect_uri": redirect_uri,
+            "code_verifier": saved_state["code_verifier"],
+            "resource": oauth_metadata["resource"],
+        }
         token_request = Request(
-            "https://github.com/login/oauth/access_token",
-            data=urlencode(
-                {
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "code": code,
-                    "redirect_uri": redirect_uri,
-                    "code_verifier": saved_state["code_verifier"],
-                }
-            ).encode("utf-8"),
+            oauth_metadata["token_endpoint"],
+            data=urlencode(token_params).encode("utf-8"),
             headers={
                 "Accept": "application/json",
                 "Content-Type": "application/x-www-form-urlencoded",
@@ -863,7 +1015,7 @@ try {{
             method="POST",
         )
         try:
-            with urlopen(token_request, timeout=20) as response:
+            with open_safe_url(token_request, timeout=20, _allow_loopback_test=self.allow_loopback_test) as response:
                 token_payload = json.loads(response.read(65536).decode("utf-8"))
         except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError):
             self._github_oauth_result_page(
@@ -896,13 +1048,6 @@ try {{
             return
 
         login = str(github_user.get("login") or "").strip()[:80]
-        server = self.db.get_mcp_server(saved_state["server_id"], include_raw_secrets=True)
-        if not server or (server.get("url") or "").rstrip("/") != "https://api.githubcopilot.com/mcp":
-            self._github_oauth_result_page(
-                success=False, status=404, message="The GitHub MCP server was removed or changed. Re-add it in Tzone and connect again."
-            )
-            return
-
         headers = dict(server.get("headers") or {})
         headers["Authorization"] = f"Bearer {access_token.strip()}"
         self.db.upsert_mcp_server(
