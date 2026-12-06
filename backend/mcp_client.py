@@ -38,7 +38,7 @@ _MCP_ENV_TOKEN_ALLOWLIST = {
     "RENDER_MCP_TOKEN",
     "HF_MCP_TOKEN",
 }
-_MCP_ENV_TOKEN_RE = re.compile(r"\\$\\{TZONE_ENV:([A-Z0-9_]+)\\}")
+_MCP_ENV_TOKEN_RE = re.compile(r"\$\{TZONE_ENV:([A-Z0-9_]+)\}")
 
 
 def _resolve_mcp_headers(headers: dict[str, Any]) -> dict[str, str]:
