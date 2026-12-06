@@ -9,7 +9,11 @@ function timingSafeEqualStr(a, b) {
   const aBytes = encoder.encode(a);
   const bBytes = encoder.encode(b);
   if (aBytes.byteLength !== bBytes.byteLength) return false;
-  return crypto.subtle.timingSafeEqual(aBytes, bBytes);
+  let diff = 0;
+  for (let i = 0; i < aBytes.byteLength; i += 1) {
+    diff |= aBytes[i] ^ bBytes[i];
+  }
+  return diff === 0;
 }
 
 function jsonResponse(status, payload) {
