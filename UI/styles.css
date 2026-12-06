@@ -1435,6 +1435,9 @@ button:disabled {
     border-radius: 20px;
     padding: 9px 13px;
   }
+  .message-actions {
+    opacity: 1;
+  }
   .composer-zone {
     padding: 8px 10px max(10px, env(safe-area-inset-bottom));
   }
