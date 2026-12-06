@@ -1175,3 +1175,21 @@ button:disabled {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+
+/* Compact optional sections in the MCP connection panel */
+.mcp-advanced > summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.mcp-advanced > summary:hover {
+  color: var(--text-primary);
+}
+
+.mcp-advanced[open] > summary {
+  margin-bottom: 8px;
+}
