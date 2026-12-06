@@ -325,63 +325,6 @@ def _critic_requests_revision(critique_text: str) -> bool:
     return "REVISE" in tail and "PASS" not in tail
 
 
-def run_ultra_mode(
-    *,
-    conversation_id: str,
-    emit: Callable[[str, dict[str, Any]], None],
-) -> dict[str, Any]:
-    """Empty placeholder for `ultra` custom reasoning mode (reserved to be defined later)."""
-    # TODO: Define custom Ultra reasoning multi-agent / tree-search architecture here.
-    stage_id = new_id("stg")
-    placeholder_note = (
-        "Ultra mode is currently an empty placeholder reserved for your upcoming custom reasoning "
-        "pipeline (`run_ultra_mode` in `backend/agent_engine.py`). Switch to **Fast** or **Thinking** "
-        "mode to run live responses right now."
-    )
-    emit(
-        "stage_start",
-        {
-            "stage_id": stage_id,
-            "stage": "ultra_placeholder",
-            "label": "Ultra · Placeholder (Reserved)",
-            "call_index": 0,
-        },
-    )
-    emit("stage_delta", {"stage_id": stage_id, "delta": "Placeholder stub — no LLM calls executed."})
-    emit(
-        "stage_end",
-        {
-            "stage_id": stage_id,
-            "stage": "ultra_placeholder",
-            "duration_ms": 0.0,
-            "tps": 0.0,
-        },
-    )
-    emit("answer_delta", {"delta": placeholder_note})
-    return {
-        "reply": placeholder_note,
-        "reasoning_trace": [
-            {
-                "stage_id": stage_id,
-                "stage": "ultra_placeholder",
-                "label": "Ultra · Placeholder (Reserved)",
-                "content": "Placeholder stub — no LLM calls executed.",
-                "tool_executions": [],
-                "duration_ms": 0.0,
-                "tps": 0.0,
-            }
-        ],
-        "tool_calls_log": [],
-        "created_media_ids": [],
-        "usage": {
-            "mode": "ultra",
-            "calls": 0,
-            "total_duration_ms": 0.0,
-            "answer_tps": 0.0,
-        },
-    }
-
-
 class AgentEngine:
     """Executes `fast`, `thinking`, and `ultra` custom-reasoning chains with live SSE telemetry."""
 
@@ -419,7 +362,22 @@ class AgentEngine:
                 emit(event_name, data)
 
         if selected_mode == "ultra":
-            return run_ultra_mode(conversation_id=conversation_id, emit=_emit)
+            # Ultra is the deep multi-stage pipeline with a larger final-answer budget
+            # and a lower synthesis temperature than Thinking mode.
+            result = self._run_thinking_chain(
+                conversation_id=conversation_id,
+                base_messages=base_messages,
+                registry=registry,
+                max_tokens=min(SUPER_VL_MAX_TOKENS_LIMIT, max(32768, clamped_max_tokens)),
+                temperature=min(clamped_temp, 0.4),
+                api_key=api_key,
+                emit=_emit,
+                on_pace=_on_pace,
+                on_retry=_on_retry,
+            )
+            result.setdefault("usage", {})["mode"] = "ultra"
+            result["usage"]["profile"] = "extended_thinking"
+            return result
 
         registry = ToolRegistry(
             self.db,
@@ -773,7 +731,7 @@ class AgentEngine:
             {
                 "role": "system",
                 "content": (
-                    "[THINKING MODE — STAGE 1/4: PLANNER]\n"
+                    "[ULTRA MODE — STAGE 1/4: DEEP PLANNER]\n"
                     f"Available tools for Stage 2 Executor: {', '.join(avail_tool_names)}.\n"
                     "Produce a rigorous, structured execution plan with:\n"
                     "- **Objective & Constraints**: Exact requirements and subtle edge cases.\n"
@@ -835,7 +793,7 @@ class AgentEngine:
             {
                 "role": "system",
                 "content": (
-                    f"[THINKING MODE — STAGE 2/4: EXECUTOR]\nPlanner Blueprint:\n{plan_text}\n\n"
+                    f"[ULTRA MODE — STAGE 2/4: EXTENDED EXECUTOR]\nPlanner Blueprint:\n{plan_text}\n\n"
                     "Execute the plan step-by-step. Invoke `inspect_media` for any attached or discovered "
                     "media and call any needed MCP or Custom HTTP tools. Once all evidence is gathered, "
                     "write comprehensive **Executor Findings & Draft Solution**."
@@ -954,7 +912,7 @@ class AgentEngine:
             {
                 "role": "system",
                 "content": (
-                    "[THINKING MODE — STAGE 3/4: CRITIC / VERIFIER]\n"
+                    "[ULTRA MODE — STAGE 3/4: STRICT CRITIC / VERIFIER]\n"
                     f"Planner Blueprint:\n{plan_text}\n\n"
                     f"Executed Tools Summary:\n{tool_digest}\n\n"
                     f"Executor Findings & Draft:\n{executor_findings}\n\n"
@@ -1149,7 +1107,7 @@ class AgentEngine:
             {
                 "role": "system",
                 "content": (
-                    "[THINKING MODE — STAGE 4/4: FINAL SYNTHESIZER]\n"
+                    "[ULTRA MODE — STAGE 4/4: EXTENDED FINAL SYNTHESIZER]\n"
                     + "\n\n".join(synth_context_parts)
                     + "\n\nSynthesize the verified, authoritative, clearly formatted final answer for the user now. "
                     "Do not expose internal stage markers unless asked."
