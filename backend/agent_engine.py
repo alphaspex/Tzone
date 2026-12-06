@@ -6,7 +6,7 @@ and on-demand multimodal perception exclusively through `inspect_media` backed b
 `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (`enable_thinking=False`, `reasoning_budget=-1`):
 
 1. `fast`: 2-call chain
-   - Call 1: Tactical Plan + Tool Calls -> execute tools (`inspect_media`, MCP, Custom HTTP)
+   - Call 1: Tactical Plan + Tool Calls -> execute tools (`inspect_media` and MCP)
    - Call 2: Streamed Final Answer (100+ TPS SSE)
 
 2. `thinking`: 4-stage multi-call chain
