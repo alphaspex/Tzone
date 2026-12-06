@@ -1,5 +1,5 @@
 // Authenticated Cloudflare D1 Worker Gateway for Tzone (tzone-d1-gateway)
-// Bound to D1 database `tzone-db` (0f8fa14c-5011-4c34-97ec-a8e0ecd5aa2d) as `env.DB`.
+// Bound to D1 database `tzone-db` (60c0bc69-d31c-43c6-9b36-4b2616a21281) as `env.DB`.
 // Requires Worker secret `GATEWAY_TOKEN` (set via `npx wrangler secret put GATEWAY_TOKEN --name tzone-d1-gateway`).
 
 const encoder = new TextEncoder();
@@ -32,11 +32,21 @@ export default {
     const reqId = request.headers.get("cf-ray") || crypto.randomUUID();
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return jsonResponse(200, {
-        ok: true,
-        service: "tzone-d1-gateway",
-        token_configured: Boolean(env.GATEWAY_TOKEN),
-      });
+      try {
+        const probe = await env.DB.prepare("SELECT 1 AS ok").first();
+        return jsonResponse(200, {
+          ok: true,
+          service: "tzone-d1-gateway",
+          database_connected: probe?.ok === 1,
+          token_configured: Boolean(env.GATEWAY_TOKEN),
+        });
+      } catch {
+        return jsonResponse(503, {
+          ok: false,
+          service: "tzone-d1-gateway",
+          database_connected: false,
+        });
+      }
     }
 
     if (!env.GATEWAY_TOKEN || typeof env.GATEWAY_TOKEN !== "string" || env.GATEWAY_TOKEN.length < 16) {
