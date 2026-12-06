@@ -19,9 +19,9 @@ from urllib.request import Request, urlopen
 
 from security import mask_headers, merge_masked_headers
 
-DEFAULT_CF_ACCOUNT_ID = "a966d6bd6012302f878f408d6cc287e5"
-DEFAULT_CF_D1_DATABASE_ID = "0f8fa14c-5011-4c34-97ec-a8e0ecd5aa2d"
-DEFAULT_CF_D1_GATEWAY_URL = "https://tzone-d1-gateway.tzone-alphaspex.workers.dev"
+DEFAULT_CF_ACCOUNT_ID = "ad2f9bcb89b0518e9160277fa7467f8d"
+DEFAULT_CF_D1_DATABASE_ID = "60c0bc69-d31c-43c6-9b36-4b2616a21281"
+DEFAULT_CF_D1_GATEWAY_URL = "https://tzone-d1-gateway.alphaspex.workers.dev"
 DEFAULT_SQLITE_PATH = "/tmp/tzone.db"
 
 SCHEMA_STATEMENTS = [

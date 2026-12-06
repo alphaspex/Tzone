@@ -5,7 +5,7 @@ Tzone is an ultra-lightweight, password-protected multimodal MCP agent designed 
 ## Architecture Highlights
 
 1. **Cloudflare D1 (`tzone-db`) + Automatic Local SQLite Fallback**
-   - Provisioned D1 database: `tzone-db` (`0f8fa14c-5011-4c34-97ec-a8e0ecd5aa2d`) with tables `conversations`, `messages`, `mcp_servers`, `custom_tools`, and `media_assets` (see `cloudflare/schema.sql`).
+   - Provisioned D1 database: `tzone-db` (`60c0bc69-d31c-43c6-9b36-4b2616a21281`) with tables `conversations`, `messages`, `mcp_servers`, `custom_tools`, and `media_assets` (see `cloudflare/schema.sql`).
    - `backend/db.py` connects via **Cloudflare D1 HTTPS REST API** (`CF_API_TOKEN` + `CF_ACCOUNT_ID` + `CF_D1_DATABASE_ID`) or the deployed **Authenticated D1 Worker Gateway** (`CF_D1_GATEWAY_URL` + `CF_D1_GATEWAY_TOKEN`, source in `cloudflare/d1-gateway/worker.js`), and automatically falls back to local `/tmp/tzone.db` SQLite when remote secrets are unset or unreachable.
 
 2. **NVIDIA Nemotron Models with Strict Zero Native Reasoning**
@@ -29,15 +29,15 @@ Tzone is an ultra-lightweight, password-protected multimodal MCP agent designed 
 | Variable | Required | Description |
 |---|---|---|
 | `NVIDIA_API_KEY` | Yes (for `fast`/`thinking`) | NVIDIA NIM API key for Nemotron 120B & Nano Omni 30B |
-| `ACCESS_PASSWORD` | Optional | Shared UI/API password (defaults to `okok`) |
+| `ACCESS_PASSWORD` | Required on Render | Strong UI/API password, stored as a Render secret; `okok` is local-development fallback only |
 | `CF_API_TOKEN` | Optional | Cloudflare API token with D1 Write permission (enables direct D1 REST API) |
-| `CF_ACCOUNT_ID` | Pre-set in `render.yaml` | Cloudflare Account ID (`a966d6bd6012302f878f408d6cc287e5`) |
+| `CF_ACCOUNT_ID` | Pre-set in `render.yaml` | Cloudflare Account ID (`ad2f9bcb89b0518e9160277fa7467f8d`) |
 | `CF_D1_DATABASE_ID` | Pre-set in `render.yaml` | D1 `tzone-db` UUID (`0f8fa14c-5011-4c34-97ec-a8e0ecd5aa2d`) |
-| `CF_D1_GATEWAY_URL` | Pre-set in `render.yaml` | Worker Gateway (`https://tzone-d1-gateway.tzone-alphaspex.workers.dev`) |
+| `CF_D1_GATEWAY_URL` | Pre-set in `render.yaml` | Worker Gateway (`https://tzone-d1-gateway.alphaspex.workers.dev`) |
 | `CF_D1_GATEWAY_TOKEN` | Optional | Shared Bearer token if using the D1 Worker Gateway instead of `CF_API_TOKEN` |
-| `SQLITE_DB_PATH` | Optional | Automatic SQLite fallback path (defaults to `/tmp/tzone.db`) |
-| `HF_TOKEN` | Optional | Hugging Face token for `hf://buckets/...` media storage |
-| `HF_BUCKET_ID` | Optional | Hugging Face bucket `<owner>/<bucket>` (auto-created privately if missing) |
+| `SQLITE_DB_PATH` | Optional | Local SQLite fallback path (defaults to `/tmp/tzone.db`) |\n| `CF_D1_AUTO_FALLBACK` | Optional | Set to `0` in production to prevent silent split-brain fallback to ephemeral SQLite |\n| `HF_BUCKET_AUTO_CREATE` | Optional | Set to `0` when using an already-provisioned bucket |
+| `HF_TOKEN` | Required for bucket storage | Hugging Face token with write access to the configured private bucket |
+| `HF_BUCKET_ID` | Required for bucket storage | Existing Hugging Face bucket `<owner>/<bucket>` |
 | `HF_BUCKET_MOUNT_DIR` | Optional | Local mount path when running `hf-mount` |
 | `UI_ORIGIN` | Optional | Allowed CORS frontend origin (defaults to `https://tzone-ui.onrender.com`) |
 

@@ -49,7 +49,11 @@ EXTRA_ORIGINS = {
 }
 MODEL_NAME = SUPER_VL_MODEL
 # Shared access password (defaults to "okok" for existing Tzone compatibility, configurable via env).
-ACCESS_PASSWORD = os.environ.get("ACCESS_PASSWORD", "okok")
+ACCESS_PASSWORD = os.environ.get("ACCESS_PASSWORD", "").strip()
+if not ACCESS_PASSWORD:
+    if os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"):
+        raise RuntimeError("ACCESS_PASSWORD must be configured on Render.")
+    ACCESS_PASSWORD = "okok"  # Local-development compatibility only.
 
 MAX_JSON_BODY_BYTES = 4 * 1024 * 1024
 
