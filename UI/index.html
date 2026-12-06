@@ -1,19 +1,689 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0f14">
-  <meta name="description" content="Loopiter — Your multimodal AI workspace powered by NVIDIA Nemotron 3.5 Super VL 120B and Nano Omni 30B with Cloudflare D1 and Hugging Face Buckets.">
-  <title>Loopiter — Multimodal AI Workspace</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Loopiter</title>
+<style>
+  /* ================= shared ================= */
+  :root { --page:#f2f2f2; --chatbg:#ffffff; --panel:#ffffff; --field:#ffffff; --bar:#ffffff;
+    --text:#000000; --sub:#777777; --gold:#d4a017; --grey:#d9d9d9; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --page:#121212; --chatbg:#121212; --panel:#1c1c1e; --field:#1c1c1e; --bar:#1c1c1e; --text:#f2f2f2; --sub:#a0a0a0; } }
+  :root[data-theme="dark"] { --page:#121212; --chatbg:#121212; --panel:#1c1c1e; --field:#1c1c1e; --bar:#1c1c1e; --text:#f2f2f2; --sub:#a0a0a0; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: var(--page); color: var(--text);
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; font-size: 16px; }
+  .hide { display: none !important; }
+
+  /* ================= login screen ================= */
+  #loginScreen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--page);
+    padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .login { width: 90%; max-width: 420px; display: flex; flex-direction: column; gap: 14px; }
+
+  .logo { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 18px; color: var(--text); }
+  .logo svg { width: 120px; height: 80px; overflow: visible; }
+  .logo .loop { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .logo .rays { animation: lbeam 1.4s ease-in-out infinite; }
+  .logo .rays line { stroke: #ffbf1f; stroke-width: .7; stroke-linecap: round; }
+  .logo svg .glow { filter: drop-shadow(0 0 1.5px #ffc933); }
+  @keyframes lbeam { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+  .logo span { font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+
+  .field { position: relative; }
+  .field input { width: 100%; height: 52px; border: 0; outline: 0; border-radius: 16px; padding: 0 16px;
+    background: var(--field); color: var(--text); font: inherit; font-size: 16px; box-shadow: 0 1px 6px rgba(0,0,0,.1); }
+  .field input::placeholder { color: var(--sub); }
+  .field input.pw { padding-right: 52px; }
+
+  .eye { position: absolute; right: 6px; top: 6px; width: 40px; height: 40px; border: 0; border-radius: 12px;
+    background: transparent; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: transform .12s ease; }
+  .eye:active { transform: scale(.88); }
+  .eye svg { width: 22px; height: 22px; }
+  .eye .off { display: none; }
+  .eye.shown .on { display: none; }
+  .eye.shown .off { display: block; }
+
+  .go { height: 52px; border: 0; border-radius: 16px; background: var(--gold); color: #000;
+    font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 4px;
+    transition: transform .12s ease, filter .12s ease; }
+  .go:active { transform: scale(.97); filter: brightness(.92); }
+
+  /* ================= chat screen ================= */
+  #chatScreen { position: fixed; inset: 0; background: var(--chatbg); }
+
+  /* messages area */
+  #msgs { height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 22px;
+    padding: calc(env(safe-area-inset-top, 0px) + 68px) 16px calc(env(safe-area-inset-bottom, 0px) + max(15vh, 96px) + 40px); }
+
+  .pop { animation: pop .3s ease; }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* user message */
+  .urow { display: flex; justify-content: flex-end; align-items: flex-start; gap: 8px; }
+  .bubble { max-width: 80%; background: var(--gold); color: #000; padding: 10px 14px; border-radius: 18px;
+    line-height: 1.45; word-break: break-word; white-space: pre-wrap;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .bubble.editing { width: 80%; }
+  .bubble textarea { width: 100%; min-height: 44px; border: 0; outline: 0; resize: none; border-radius: 10px;
+    padding: 8px; font: inherit; color: #000; background: rgba(255,255,255,.55); user-select: text; -webkit-user-select: text; }
+  .eb { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .eb button { border: 0; border-radius: 12px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  .cx { background: rgba(0,0,0,.12); color: #000; }
+  .sx { background: #000; color: var(--gold); }
+  .brain { width: 26px; height: 26px; flex: none; margin-top: 6px; color: var(--text); }
+
+  /* ai message */
+  .ai { position: relative; display: flex; flex-direction: column; gap: 10px; }
+  .icon { position: relative; width: 64px; height: 64px; color: var(--text);
+    transition: opacity .4s ease, height .4s ease, margin .4s ease; }
+  .icon.gone { opacity: 0; height: 0; margin-bottom: -10px; overflow: hidden; }
+  .icon > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+  /* light with thin beams */
+  .lt { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; pointer-events: none; }
+  .lt svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 1.5px #ffc933); }
+  .lt .rays { transform-origin: 20px 20px; animation: beam 1.4s ease-in-out infinite; }
+  .lt line { stroke: #ffbf1f; stroke-width: .7; stroke-linecap: round; }
+  .icon .lt { transform: scale(.55); transition: opacity .4s ease; }
+  .icon .g .br { fill: currentColor; }
+  .icon .g .m { fill: none; stroke: #fff; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
+    animation-name: grow; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+  .icon .g .body { fill: currentColor; stroke: none; opacity: 0; transform: scale(0); transform-origin: 28px 32px;
+    animation: bodyin .3s ease-out .3s forwards; }
+  @keyframes bodyin { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: scale(1); } }
+  @keyframes grow { 0% { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 1; } }
+  @keyframes beam { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+  .lt.arrive { animation: arrive .6s ease-out; }
+  @keyframes arrive { 0% { transform: scale(1.8); filter: brightness(2.6); } 100% { transform: scale(1); filter: brightness(1); } }
+  .lt.fly { position: absolute; z-index: 2; }
+  .haki { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 50; }
+  .haki svg { position: absolute; transform-origin: center; animation: hk .8s ease-out forwards; }
+  .haki line { stroke: #ffc933; stroke-linecap: round; }
+  @keyframes hk { 0% { transform: scale(.05); opacity: 0; } 15% { opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+  .lt.big { transform: scale(1.8); }
+  .lt.big.arrive { animation: arriveBig .6s ease-out; }
+  @keyframes arriveBig { 0% { transform: scale(3.2); filter: brightness(2.6); } 100% { transform: scale(1.8); filter: brightness(1); } }
+
+  .srow { display: flex; align-items: flex-start; gap: 12px; }
+  .mk { position: relative; width: 24px; height: 24px; flex: none; margin-left: 20px; }
+  .mk .lt { left: 50%; top: 50%; }
+  .think { flex: 1; min-width: 0; height: 24px; line-height: 24px; font-size: 14px; color: var(--sub);
+    white-space: nowrap; overflow: hidden; background: transparent; }
+  .think.ov { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14%); mask-image: linear-gradient(to right, transparent 0, #000 14%); }
+  .ans { flex: 1; min-width: 0; line-height: 1.5; color: var(--text); }
+
+  /* input bar */
+  .bar { position: fixed; left: 5%; width: 90%; height: 15vh; min-height: 96px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    background: var(--bar); border-radius: 24px; padding: 10px 12px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    box-shadow: 0 2px 12px rgba(0,0,0,.12); }
+  .bar textarea { flex: 1; width: 100%; border: 0; outline: 0; resize: none; background: transparent;
+    font: inherit; font-size: 16px; color: var(--text); padding: 4px 6px; }
+  .bar textarea::placeholder { color: #777; }
+  .brow { display: flex; align-items: center; gap: 8px; }
+  .spacer { flex: 1; }
+  .bar button, .bmenu button { border: 0; cursor: pointer; color: var(--text); font: inherit;
+    transition: transform .12s ease, filter .12s ease; }
+  .plus:active, .sphere:active, .send:active { transform: scale(.88); filter: brightness(.92); }
+  .plus { width: 36px; height: 36px; border-radius: 50%; background: var(--grey); color: #000 !important; font-size: 22px; line-height: 1; }
+  .sphere { height: 36px; padding: 0 14px; border-radius: 18px; background: var(--grey); color: #000 !important;
+    font-size: 16px; letter-spacing: 1px; }
+  .send { width: 48px; height: 36px; border-radius: 12px; background: var(--gold);
+    display: flex; align-items: center; justify-content: center; }
+  .send svg { width: 20px; height: 20px; }
+
+  .bmenu { position: fixed; left: 5%; width: 62%; max-width: 280px;
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transform: scale(.85); transform-origin: bottom left;
+    transition: opacity .15s ease, transform .15s ease, visibility .15s;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px + max(15vh, 96px) + 8px);
+    background: var(--bar); border-radius: 16px; padding: 6px;
+    box-shadow: 0 2px 12px rgba(0,0,0,.18); }
+  .bmenu.open { opacity: 1; visibility: visible; pointer-events: auto; transform: scale(1); }
+  .bmenu button { display: block; width: 100%; text-align: left; background: transparent;
+    padding: 12px 14px; border-radius: 10px; font-size: 16px; }
+  .bmenu button:active { background: var(--grey); color: #000; }
+
+  /* settings: 3-bar button, overlay, panel */
+  #sbtn { position: fixed; z-index: 10; left: 12px; top: calc(env(safe-area-inset-top, 0px) + 12px);
+    width: 44px; height: 44px; border: 0; border-radius: 14px; background: var(--grey); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    transition: transform .12s ease, filter .12s ease; }
+  #sbtn:active { transform: scale(.9); filter: brightness(.92); }
+  #sbtn i { display: block; width: 20px; height: 2.5px; border-radius: 2px; background: #000; }
+
+  #overlay { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.5);
+    opacity: 0; pointer-events: none; transition: opacity .3s ease; }
+  #overlay.open { opacity: 1; pointer-events: auto; }
+
+  #panel { position: fixed; z-index: 30; top: 0; left: 0; width: 90%; height: 100%;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+    background: var(--panel); transform: translateX(-100%); transition: transform .3s ease;
+    touch-action: pan-y; overflow-y: auto; display: flex; flex-direction: column; justify-content: flex-end; }
+  #panel.open { transform: translateX(0); }
+  #panel.drag, #overlay.drag { transition: none; }
+  .grip { position: fixed; right: 8px; top: 50%; width: 5px; height: 56px; margin-top: -28px;
+    border-radius: 3px; background: #b5b5b5; pointer-events: none; }
+
+  /* silver ID card */
+  .idcard { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 16px; color: #000;
+    background: linear-gradient(135deg, #f4f4f6 0%, #c9ccd1 45%, #e9eaed 60%, #b9bcc2 100%);
+    border: 1px solid rgba(255,255,255,.7); box-shadow: 0 2px 8px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.8); }
+  .idcard .top { display: flex; align-items: center; gap: 12px; }
+  .photo { width: 48px; height: 48px; flex: none; border-radius: 12px; background: rgba(255,255,255,.55);
+    display: flex; align-items: center; justify-content: center; }
+  .photo svg { width: 30px; height: 30px; }
+  .info { flex: 1; min-width: 0; }
+  .name { font-weight: 600; font-size: 15px; }
+  .email { font-size: 13px; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .logout { align-self: flex-end; border: 0; border-radius: 10px; background: rgba(0,0,0,.12); color: #000;
+    font: inherit; font-size: 13px; padding: 6px 12px; cursor: pointer; }
+
+  /* logout confirmation */
+  #dlg { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+  #dlg.open { opacity: 1; pointer-events: auto; }
+  #dlg .box { width: min(80%, 300px); padding: 20px; border-radius: 18px; background: var(--panel); color: var(--text); text-align: center; }
+  #dlg p { font-size: 17px; font-weight: 600; margin-bottom: 16px; }
+  #dlg .btns { display: flex; gap: 10px; }
+  #dlg button { flex: 1; border: 0; border-radius: 12px; padding: 10px; font: inherit; font-size: 15px; color: #000; cursor: pointer; }
+  #no { background: var(--grey); }
+  #yes { background: #d4a017; }
+</style>
   <script src="./config.js"></script>
 </head>
 <body>
-  <div id="app"></div>
+
+<!-- ================= LOGIN SCREEN ================= -->
+<div id="loginScreen">
+  <div class="login">
+    <div class="logo">
+      <svg viewBox="0 0 120 80" aria-label="Loopiter">
+        <path class="loop" d="M20,40 C20,15 55,15 60,40 C65,65 100,65 100,40 C100,15 65,15 60,40 C55,65 20,65 20,40 Z"/>
+        <g class="glow" id="lgt" transform="translate(82 21)"><g class="rays" id="rays"></g><circle r="1.3" fill="#fff"/></g>
+      </svg>
+      <span>Loopiter</span>
+    </div>
+
+    <div class="field">
+      <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="Email (optional)">
+    </div>
+
+    <div class="field">
+      <input id="pw" class="pw" type="password" autocomplete="current-password" placeholder="Password">
+      <button class="eye" id="eye" aria-label="Show or hide password">
+        <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg>
+      </button>
+    </div>
+
+    <button class="go" id="go">Login</button>
+  </div>
+</div>
+
+<!-- ================= CHAT SCREEN ================= -->
+<div id="chatScreen" class="hide">
+  <div id="msgs"></div>
+
+  <!-- input bar -->
+  <div class="bmenu" id="mcpMenu"></div>
+  <div class="bmenu" id="modeMenu"></div>
+  <div class="bar">
+    <textarea id="input" placeholder="Message" rows="2"></textarea>
+    <div class="brow">
+      <button class="plus" id="plus" aria-label="Upload">+</button>
+      <button class="sphere" id="sphere" aria-label="Agent mode">Fast</button>
+      <div class="spacer"></div>
+      <button class="send" aria-label="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+      </button>
+    </div>
+  </div>
+  <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,audio/wav,audio/x-wav,audio/mpeg,audio/mp3,video/mp4" multiple hidden>
+
+  <!-- settings -->
+  <button id="sbtn" aria-label="Open settings"><i></i><i></i><i></i></button>
+  <div id="overlay"></div>
+  <div id="panel"><div class="grip"></div><!-- settings content goes here -->
+    <div class="idcard">
+      <div class="top">
+        <div class="photo"><svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.9.8A4 4 0 0 0 5 13.5a4 4 0 0 0 2 5.2A3 3 0 0 0 12 19z"/><path d="M12 5a3 3 0 1 1 5.9.8A4 4 0 0 1 19 13.5a4 4 0 0 1-2 5.2A3 3 0 0 1 12 19z"/><path d="M9 12h1M14 12h1"/></svg></div>
+        <div class="info"><div class="name" id="uname"></div><div class="email" id="uemail"></div></div>
+      </div>
+      <button class="logout" id="logout">Log out</button>
+    </div>
+  </div>
+  <div id="dlg"><div class="box"><p>Log out?</p><div class="btns"><button id="no">No</button><button id="yes">Yes</button></div></div></div>
+</div>
+
+<script>
+/* ================= app: switches between login and chat ================= */
+var App = {
+  showChat: function () {
+    document.getElementById("loginScreen").classList.add("hide");
+    document.getElementById("chatScreen").classList.remove("hide");
+    Msgs.start();
+  },
+  logout: function () {
+    Settings.close();
+    Msgs.stop();
+    document.getElementById("chatScreen").classList.add("hide");
+    document.getElementById("loginScreen").classList.remove("hide");
+    Login.reset();
+  }
+};
+
+/* ================= login ================= */
+var Login = (function () {
+  var email = document.getElementById("email");
+  var pw = document.getElementById("pw");
+  var eye = document.getElementById("eye");
+  var screen = document.getElementById("loginScreen");
+
+  // thin beams around the logo light
+  (function () {
+    var s = "";
+    for (var i = 0; i < 14; i++) {
+      var a = i * Math.PI / 7 + (i % 3) * .06, r = i % 4 === 0 ? 18 : (i % 2 ? 8 : 12);
+      s += '<line x1="' + (Math.cos(a) * 2).toFixed(1) + '" y1="' + (Math.sin(a) * 2).toFixed(1) +
+           '" x2="' + (Math.cos(a) * r).toFixed(1) + '" y2="' + (Math.sin(a) * r).toFixed(1) + '"/>';
+    }
+    document.getElementById("rays").innerHTML = s;
+  })();
+
+  // the light travels around the loop nonstop (4.5 s per lap)
+  (function () {
+    var path = document.querySelector(".logo .loop"), g = document.getElementById("lgt"), len = path.getTotalLength();
+    function tick(now) {
+      if (!screen.classList.contains("hide")) {
+        var p = path.getPointAtLength((now / 4500 % 1) * len);
+        g.setAttribute("transform", "translate(" + p.x.toFixed(1) + " " + p.y.toFixed(1) + ")");
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  })();
+
+  // show / hide password
+  eye.onclick = function () {
+    var show = pw.type === "password";
+    pw.type = show ? "text" : "password";
+    eye.classList.toggle("shown", show);
+  };
+
+  // login: add your real check here; for now it opens the chat
+  document.getElementById("go").onclick = function () {
+    var emailValue = email.value;
+    var passwordValue = pw.value;
+    App.showChat();
+  };
+
+  return {
+    reset: function () {
+      email.value = ""; pw.value = ""; pw.type = "password"; eye.classList.remove("shown");
+    }
+  };
+})();
+
+/* ================= input bar ================= */
+(function () {
+  // Placeholder lists: replace with your agent's real data later
+  var MCPS  = ["MCP 1", "MCP 2", "MCP 3"];
+  var MODES = ["Mode 1", "Mode 2", "Mode 3"];
+
+  var input = document.getElementById("input");
+  var mcpMenu = document.getElementById("mcpMenu");
+  var modeMenu = document.getElementById("modeMenu");
+  var atPos = -1;
+
+  function fill(menu, items, onPick) {
+    menu.innerHTML = "";
+    items.forEach(function (name) {
+      var b = document.createElement("button");
+      b.textContent = name;
+      b.onclick = function () { onPick(name); };
+      menu.appendChild(b);
+    });
+  }
+
+  fill(mcpMenu, MCPS, function (name) {
+    var v = input.value;
+    input.value = v.slice(0, atPos) + "@" + name + " " + v.slice(atPos + 1);
+    mcpMenu.classList.remove("open");
+    input.focus();
+  });
+  fill(modeMenu, MODES, function () { modeMenu.classList.remove("open"); });
+
+  // open the MCP window whenever the character just typed is @ (anywhere in the text)
+  input.addEventListener("input", function () {
+    var pos = input.selectionStart - 1;
+    if (input.value[pos] === "@") { atPos = pos; mcpMenu.classList.add("open"); modeMenu.classList.remove("open"); }
+    else { mcpMenu.classList.remove("open"); }
+  });
+
+  document.getElementById("sphere").onclick = function () {
+    modeMenu.classList.toggle("open"); mcpMenu.classList.remove("open");
+  };
+  document.getElementById("plus").onclick = function () { document.getElementById("file").click(); };
+})();
+
+/* ================= settings ================= */
+var Settings = (function () {
+  var btn = document.getElementById("sbtn");
+  var overlay = document.getElementById("overlay");
+  var panel = document.getElementById("panel");
+  var dlg = document.getElementById("dlg");
+
+  // demo user data: replace with real data later
+  var user_name = "User Name";
+  var user_email = "user@example.com";
+  document.getElementById("uname").textContent = user_name;
+  document.getElementById("uemail").textContent = user_email;
+
+  document.getElementById("logout").onclick = function () { dlg.classList.add("open"); };
+  document.getElementById("no").onclick = function () { dlg.classList.remove("open"); };
+  document.getElementById("yes").onclick = function () {
+    dlg.classList.remove("open");
+    App.logout();   // add your real logout logic here too
+  };
+
+  function setOpen(on) {
+    panel.classList.remove("drag"); overlay.classList.remove("drag");
+    panel.style.transform = ""; overlay.style.opacity = "";
+    panel.classList.toggle("open", on);
+    overlay.classList.toggle("open", on);
+  }
+  btn.onclick = function () { setOpen(true); };
+  overlay.onclick = function () { setOpen(false); };
+
+  // swipe the panel from right to left to close it (follows the finger)
+  var startX = null, dx = 0, captured = false;
+  panel.addEventListener("pointerdown", function (e) { startX = e.clientX; dx = 0; captured = false; });
+  panel.addEventListener("pointermove", function (e) {
+    if (startX === null) return;
+    if (!captured && Math.abs(e.clientX - startX) > 6) { panel.setPointerCapture(e.pointerId); captured = true; }
+    dx = Math.min(0, e.clientX - startX);
+    panel.classList.add("drag"); overlay.classList.add("drag");
+    panel.style.transform = "translateX(" + dx + "px)";
+    overlay.style.opacity = Math.max(0, 1 - Math.abs(dx) / panel.offsetWidth);
+  });
+  function end() {
+    if (startX === null) return;
+    var close = Math.abs(dx) > panel.offsetWidth * 0.3;
+    startX = null;
+    setOpen(!close);
+  }
+  panel.addEventListener("pointerup", end);
+  panel.addEventListener("pointercancel", end);
+
+  return { close: function () { dlg.classList.remove("open"); setOpen(false); } };
+})();
+
+/* ================= messages ================= */
+var Msgs = (function () {
+  // Placeholder conversation: replace with your agent's real data later.
+  // steps.length + 1 = number of lights (1 step = fast mode, 2 steps = thinking mode)
+  var convo = [
+    { u: "What is a neuron?",
+      steps: ["Looking at what the question asks…"],
+      answer: "A neuron is a cell that receives signals, processes them, and passes a signal on. Networks of them make up brains and, in a simplified form, artificial neural networks." },
+    { u: "Explain how a neural network learns, step by step, including how the weights get adjusted over many training examples.",
+      steps: ["Breaking the topic into stages: prediction, error, and update…", "Checking how the error flows backward to adjust each weight…"],
+      answer: "A network first makes a prediction from its current weights. The prediction is compared with the correct answer to get an error. That error is sent backward through the layers to see how much each weight contributed, and every weight is nudged a little in the direction that lowers the error. Repeating this over many examples gradually improves the predictions." }
+  ];
+  var original = convo.map(function (c) { return c.u; });
+
+  var chat = document.getElementById("msgs");
+  var run = 0;
+  var BRAIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.9.8A4 4 0 0 0 5 13.5a4 4 0 0 0 2 5.2A3 3 0 0 0 12 19z"/><path d="M12 5a3 3 0 1 1 5.9.8A4 4 0 0 1 19 13.5a4 4 0 0 1-2 5.2A3 3 0 0 1 12 19z"/><path d="M9 12h1M14 12h1"/></svg>';
+
+  /* ---------- neuron icon ---------- */
+  // neuron on a 64 x 64 grid. Each branch: [cubic bezier points x0,y0,x1,y1,x2,y2,x3,y3, base width, delay (s), duration (s), reverse]
+  var ROOTS = [
+    [[22,32, 10,35, -2,30, -16,33], 5, 0, .4, true],          // axon from the left edge
+    // main dendrites
+    [[32,25, 36,18, 38,12, 46,8], 6, .55, .4],
+    [[36,31, 44,30, 50,35, 58,32], 5.5, .55, .4],
+    [[33,38, 38,43, 40,50, 47,55], 5.5, .55, .4],
+    [[27,24, 24,17, 28,10, 24,2], 5, .55, .4],
+    [[27,40, 23,47, 28,55, 25,62], 5, .55, .4],
+    [[21,27, 15,22, 12,16, 4,12], 4.5, .55, .4],
+    [[21,37, 16,43, 12,49, 5,55], 4.5, .55, .4]
+  ];
+  var TIPS = [[46, 8], [47, 55], [58, 32]];   // tips of the main branches; the first n carry the lights
+  var uid = 0;
+
+  function bez(p, t) {
+    var u = 1 - t;
+    return [u*u*u*p[0] + 3*u*u*t*p[2] + 3*u*t*t*p[4] + t*t*t*p[6],
+            u*u*u*p[1] + 3*u*u*t*p[3] + 3*u*t*t*p[5] + t*t*t*p[7]];
+  }
+  // filled shape: thick at the base, curving, narrowing to a fine tip
+  function taper(p, w0) {
+    var N = 18, L = [], R = [];
+    for (var i = 0; i <= N; i++) {
+      var t = i / N, a = bez(p, Math.max(0, t - .01)), b = bez(p, Math.min(1, t + .01)), c = bez(p, t);
+      var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.sqrt(dx * dx + dy * dy) || 1;
+      var nx = -dy / l, ny = dx / l, w = (.3 + (w0 - .3) * Math.pow(1 - t, 1.3)) / 2;
+      L.push((c[0] + nx * w).toFixed(1) + "," + (c[1] + ny * w).toFixed(1));
+      R.push((c[0] - nx * w).toFixed(1) + "," + (c[1] - ny * w).toFixed(1));
+    }
+    return L.concat(R.reverse()).join(" ");
+  }
+  function cpath(p, rev) {
+    return rev
+      ? "M" + p[6] + "," + p[7] + " C" + p[4] + "," + p[5] + " " + p[2] + "," + p[3] + " " + p[0] + "," + p[1]
+      : "M" + p[0] + "," + p[1] + " C" + p[2] + "," + p[3] + " " + p[4] + "," + p[5] + " " + p[6] + "," + p[7];
+  }
+
+  function neuronSvg() {
+    var k = ++uid, defs = "", shapes = "";
+    ROOTS.forEach(function (r, i) {
+      var id = "m" + k + "_" + i;
+      defs += '<mask id="' + id + '" maskUnits="userSpaceOnUse" x="-20" y="-10" width="110" height="84">' +
+        '<path class="m" d="' + cpath(r[0], r[4]) + '" pathLength="1" stroke-width="10" style="animation-delay:' + r[2] + 's;animation-duration:' + r[3] + 's"/></mask>';
+      shapes += '<polygon class="br" points="' + taper(r[0], r[1]) + '" mask="url(#' + id + ')"/>';
+    });
+    return '<svg viewBox="0 0 64 64" class="g"><defs>' + defs + '</defs>' +
+      '<path class="body" d="M19,32 C19,25 23,22.5 28,22.5 C33,22.5 37,25.5 37,32 C37,38.5 33,41.5 28,41.5 C23,41.5 19,39 19,32 Z"/>' +
+      shapes + '</svg>';
+  }
+
+  function mkLight() {
+    var s = '<svg viewBox="-20 -20 40 40"><g class="rays">';
+    for (var i = 0; i < 14; i++) {
+      var a = i * Math.PI / 7 + (i % 3) * .06, r = i % 4 === 0 ? 18 : (i % 2 ? 8 : 12);
+      s += '<line x1="' + (Math.cos(a) * 2.5).toFixed(1) + '" y1="' + (Math.sin(a) * 2.5).toFixed(1) +
+           '" x2="' + (Math.cos(a) * r).toFixed(1) + '" y2="' + (Math.sin(a) * r).toFixed(1) + '"/>';
+    }
+    s += '<circle r="1.3" fill="#fff"/></g></svg>';
+    var d = document.createElement("div");
+    d.className = "lt";
+    d.innerHTML = s;
+    return d;
+  }
+
+  function wait(ms, id) {
+    return new Promise(function (res, rej) { setTimeout(function () { id === run ? res() : rej("stop"); }, ms); });
+  }
+  function toBottom() { chat.scrollTop = chat.scrollHeight; }
+
+  async function type(el, text, id, speed, oneLine) {
+    for (var i = 0; i < text.length; i++) {
+      el.textContent += text[i];
+      if (oneLine) { el.scrollLeft = el.scrollWidth; el.classList.toggle("ov", el.scrollWidth > el.clientWidth); }
+      toBottom();
+      await wait(speed, id);
+    }
+  }
+
+  /* ---------- user message ---------- */
+  function addUser(k) {
+    var row = document.createElement("div");
+    row.className = "urow pop";
+    var b = document.createElement("div");
+    b.className = "bubble";
+    b.textContent = convo[k].u;
+    var ic = document.createElement("div");
+    ic.className = "brain";
+    ic.innerHTML = BRAIN;
+    row.appendChild(b); row.appendChild(ic);
+    chat.appendChild(row);
+    longPress(b, k);
+    toBottom();
+  }
+
+  function longPress(b, k) {
+    var t;
+    function clear() { clearTimeout(t); }
+    b.addEventListener("pointerdown", function () {
+      if (b.classList.contains("editing")) return;
+      t = setTimeout(function () { edit(b, k); }, 500);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (e) { b.addEventListener(e, clear); });
+    b.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  }
+
+  function mkBtn(label, cls) {
+    var x = document.createElement("button");
+    x.textContent = label; x.className = cls;
+    return x;
+  }
+
+  function edit(b, k) {
+    b.classList.add("editing");
+    b.textContent = "";
+    var ta = document.createElement("textarea");
+    ta.value = convo[k].u;
+    var bar = document.createElement("div");
+    bar.className = "eb";
+    var c = mkBtn("Cancel", "cx"), s = mkBtn("Send", "sx");
+    function fit() { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; }
+    ta.addEventListener("input", fit);
+    c.onclick = function () { b.classList.remove("editing"); b.textContent = convo[k].u; };
+    s.onclick = function () {
+      var v = ta.value.trim();
+      if (!v) return;
+      convo[k].u = v;
+      b.classList.remove("editing");
+      b.textContent = v;
+      var row = b.parentNode;
+      while (row.nextSibling) chat.removeChild(row.nextSibling);   // restart from this message
+      run++;
+      reply(k, run).catch(function () {});
+    };
+    bar.appendChild(c); bar.appendChild(s);
+    b.appendChild(ta); b.appendChild(bar);
+    fit(); ta.focus();
+  }
+
+  /* ---------- ai message ---------- */
+  // full-screen gold rays from the last light (0.8s)
+  function haki(cx, cy) {
+    var S = Math.ceil(Math.hypot(window.innerWidth, window.innerHeight)) * 2;
+    var s = '<svg viewBox="-100 -100 200 200" width="' + S + '" height="' + S + '" style="left:' + (cx - S / 2) + 'px;top:' + (cy - S / 2) + 'px">';
+    for (var i = 0; i < 36; i++) {
+      var a = i * Math.PI / 18 + (i % 5) * .04, r2 = i % 3 === 0 ? 100 : (i % 2 ? 70 : 50), w = i % 4 === 0 ? .5 : .25;
+      s += '<line x1="' + (Math.cos(a) * 2).toFixed(1) + '" y1="' + (Math.sin(a) * 2).toFixed(1) +
+           '" x2="' + (Math.cos(a) * r2).toFixed(1) + '" y2="' + (Math.sin(a) * r2).toFixed(1) + '" stroke-width="' + w + '"/>';
+    }
+    var o = document.createElement("div");
+    o.className = "haki";
+    o.innerHTML = s + "</svg>";
+    document.body.appendChild(o);
+    setTimeout(function () { o.remove(); }, 900);
+  }
+
+  async function fly(ai, light, mk, id, es) {
+    var a = ai.getBoundingClientRect(), c = light.getBoundingClientRect(), t = mk.getBoundingClientRect();
+    var cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+    var fl = mkLight();
+    fl.classList.add("fly");
+    fl.style.left = (cx - a.left) + "px";
+    fl.style.top = (cy - a.top) + "px";
+    ai.appendChild(fl);
+    light.style.visibility = "hidden";
+    var dx = t.left + t.width / 2 - cx, dy = t.top + t.height / 2 - cy;
+    var an = fl.animate(
+      [{ transform: "translate(0,0) scale(.55)" }, { transform: "translate(" + dx + "px," + dy + "px) scale(" + es + ")" }],
+      { duration: 700, easing: "ease-in", fill: "forwards" });
+    await new Promise(function (r) { an.onfinish = r; });
+    fl.remove();
+    await wait(0, id);
+  }
+
+  async function reply(k, id) {
+    var d = convo[k], n = d.steps.length + 1;
+    var ai = document.createElement("div");
+    ai.className = "ai pop";
+    var icon = document.createElement("div");
+    icon.className = "icon";
+    icon.innerHTML = neuronSvg();
+    var lights = [];
+    for (var j = 0; j < n; j++) {
+      var l = mkLight();
+      l.style.left = TIPS[j][0] + "px";
+      l.style.top = TIPS[j][1] + "px";
+      l.style.opacity = 0;
+      icon.appendChild(l);
+      lights.push(l);
+    }
+    ai.appendChild(icon);
+    chat.appendChild(ai);
+    toBottom();
+    await wait(1100, id);   // the network grows first
+    lights.forEach(function (l) { l.style.opacity = 1; });
+    await wait(450, id);
+
+    for (var i = 0; i < n; i++) {
+      var last = i === n - 1;
+      var row = document.createElement("div");
+      row.className = "srow";
+      var mk = document.createElement("div");
+      mk.className = "mk";
+      mk.style.visibility = "hidden";
+      var big = mkLight();
+      mk.appendChild(big);
+      if (last) { big.classList.add("big"); row.style.gap = "20px"; }
+      var tx = document.createElement("div");
+      tx.className = last ? "ans" : "think";
+      row.appendChild(mk); row.appendChild(tx);
+      ai.appendChild(row);
+      toBottom();
+      await fly(ai, lights[i], mk, id, last ? 1.8 : 1);
+      mk.style.visibility = "visible";
+      big.classList.add("arrive");
+      if (last) { var hr = mk.getBoundingClientRect(); haki(hr.left + hr.width / 2, hr.top + hr.height / 2); }
+      await type(tx, last ? d.answer : d.steps[i], id, last ? 16 : 22, !last);
+      await wait(250, id);
+    }
+    icon.classList.add("gone");
+  }
+
+  /* ---------- auto demo ---------- */
+  async function start() {
+    run++;
+    var id = run;
+    chat.innerHTML = "";
+    convo.forEach(function (c, i) { c.u = original[i]; });
+    try {
+      for (var k = 0; k < convo.length; k++) {
+        addUser(k);
+        await wait(500, id);
+        await reply(k, id);
+        await wait(700, id);
+      }
+    } catch (e) {}
+  }
+  function stop() { run++; chat.innerHTML = ""; }
+
+  window.LoopiterAnimation = { neuronSvg: neuronSvg, mkLight: mkLight, haki: haki, tips: TIPS };
+  return { start: start, stop: stop };
+})();
+</script>
   <script src="./app.js" defer></script>
 </body>
 </html>
