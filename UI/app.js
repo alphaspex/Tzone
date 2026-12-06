@@ -20,6 +20,7 @@
     editingCustomToolId: null,
     busy: false,
     convFilter: "",
+    githubOAuthListenerBound: false,
   };
 
   const root = document.getElementById("app") || document.body;
@@ -1022,6 +1023,17 @@
       <div style="display:flex;flex-direction:column;gap:14px">
         <div class="card-section">
           <h3>Connected MCP servers (${state.mcpServers.length})</h3>
+          ${
+            state.mcpServers.some((s) => s.github_oauth_supported)
+              ? state.status?.github_oauth_configured
+                ? `<p style="margin:0;color:var(--text-secondary);font-size:12px">GitHub sign-in is ready. Connect your account on the GitHub server card below.</p>`
+                : `<div style="font-size:12px;line-height:1.55;color:var(--text-secondary);background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:8px;padding:10px">
+                    To enable one-click GitHub sign-in, create a GitHub OAuth App and add <code>GITHUB_OAUTH_CLIENT_ID</code> and <code>GITHUB_OAUTH_CLIENT_SECRET</code> to the <code>tzone-web</code> Render service.
+                    Set its callback URL to <code>${escapeHtml(state.status?.github_oauth_redirect_uri || "https://tzone-web.onrender.com/api/oauth/github/callback")}</code>.
+                  </div>`
+              : ""
+          }
+          <div id="mcp-oauth-feedback" class="status-feedback" style="margin:0"></div>
           <div id="mcp-servers-list" style="display:flex;flex-direction:column;gap:10px">
             ${
               !state.mcpServers.length
@@ -1058,6 +1070,11 @@
                   }
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:6px">
+                  ${
+                    s.github_oauth_supported
+                      ? `<button type="button" class="btn-secondary" style="height:30px;font-size:12px" data-github-oauth="${escapeHtml(s.id)}" ${state.status?.github_oauth_configured ? "" : "disabled"}>${s.authorization_configured ? "Reconnect GitHub" : "Connect GitHub"}</button>`
+                      : ""
+                  }
                   <button type="button" class="btn-secondary" style="height:30px;font-size:12px" data-discover-mcp="${escapeHtml(s.id)}">Refresh tools</button>
                   <button type="button" class="btn-secondary" style="height:30px;font-size:12px" data-edit-mcp="${escapeHtml(s.id)}">Edit</button>
                   <button type="button" class="btn-danger" style="height:30px;font-size:12px" data-del-mcp="${escapeHtml(s.id)}">Delete</button>
@@ -1275,6 +1292,34 @@
   // Event Delegation & Workspace Wiring
   // ------------------------------------------------------------------
   function bindWorkspaceEvents() {
+    if (!state.githubOAuthListenerBound) {
+      state.githubOAuthListenerBound = true;
+      window.addEventListener("message", async (event) => {
+        let backendOrigin = "";
+        try {
+          backendOrigin = new URL(API, window.location.href).origin;
+        } catch (_e) {}
+        if (
+          !backendOrigin ||
+          event.origin !== backendOrigin ||
+          event.data?.type !== "tzone-github-oauth"
+        ) return;
+
+        const feedback = document.getElementById("mcp-oauth-feedback");
+        if (feedback) feedback.textContent = event.data.message || (event.data.success ? "GitHub connected." : "GitHub sign-in failed.");
+        try {
+          const listRes = await apiFetch("/api/mcp-servers").then((r) => r.json());
+          state.mcpServers = listRes.mcp_servers || [];
+          updateToolsBadge();
+          renderMcpPane();
+          const refreshedFeedback = document.getElementById("mcp-oauth-feedback");
+          if (refreshedFeedback) refreshedFeedback.textContent = event.data.message || "GitHub connection updated.";
+        } catch (err) {
+          if (feedback) feedback.textContent = err.message;
+        }
+      });
+    }
+
     document.getElementById("sign-out-btn")?.addEventListener("click", () => {
       sessionStorage.removeItem(SESSION_PASS_KEY);
       state.password = "";
@@ -1511,6 +1556,37 @@
           }
         } catch (err) {
           fb.textContent = `Error: ${err.message}`;
+        }
+        return;
+      }
+
+      // GitHub OAuth sign-in. Open a window synchronously to avoid popup blockers.
+      const githubAuthBtn = e.target.closest("[data-github-oauth]");
+      if (githubAuthBtn) {
+        const serverId = githubAuthBtn.dataset.githubOauth;
+        const feedback = document.getElementById("mcp-oauth-feedback");
+        const popup = window.open("about:blank", "tzone-github-oauth", "popup,width=560,height=760");
+        if (!popup) {
+          if (feedback) feedback.textContent = "Allow pop-ups for Tzone to continue with GitHub sign-in.";
+          return;
+        }
+        githubAuthBtn.disabled = true;
+        if (feedback) feedback.textContent = "Starting secure GitHub sign-in…";
+        try {
+          const resp = await apiFetch(`/api/mcp-servers/${encodeURIComponent(serverId)}/oauth/start`, {
+            method: "POST",
+            json: {},
+          });
+          const data = await resp.json();
+          if (!resp.ok) throw new Error(data.error || "Could not start GitHub sign-in.");
+          if (!data.authorization_url) throw new Error("GitHub did not return an authorization URL.");
+          popup.location.href = data.authorization_url;
+          if (feedback) feedback.textContent = "Complete the authorization in the GitHub window.";
+        } catch (err) {
+          popup.close();
+          if (feedback) feedback.textContent = err.message;
+        } finally {
+          githubAuthBtn.disabled = false;
         }
         return;
       }
