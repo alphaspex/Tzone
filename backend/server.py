@@ -1,4 +1,4 @@
-"""Tzone Multimodal Custom-Reasoning MCP Agent HTTP/SSE Server.
+"""Loopiter Multimodal AI HTTP/SSE Server.
 
 Designed for Render Free Docker (`tzone-web`, 512MB RAM):
 - Multi-threaded `ThreadingHTTPServer` (`daemon_threads = True`, `TCP_NODELAY` SSE)
@@ -57,7 +57,7 @@ EXTRA_ORIGINS = {
     if o.strip()
 }
 MODEL_NAME = SUPER_VL_MODEL
-# Shared access password (defaults to "okok" for existing Tzone compatibility, configurable via env).
+# Shared access password (defaults to "okok" for existing Loopiter compatibility, configurable via env).
 ACCESS_PASSWORD = os.environ.get("ACCESS_PASSWORD", "").strip()
 if not ACCESS_PASSWORD:
     if os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"):
@@ -108,7 +108,7 @@ def _fetch_oauth_json(url: str, *, allow_loopback_test: bool = False) -> dict[st
         raise ValueError("OAuth discovery endpoints must use HTTPS.")
     request = Request(
         clean_url,
-        headers={"Accept": "application/json", "User-Agent": "Tzone-MCP-OAuth"},
+        headers={"Accept": "application/json", "User-Agent": "Loopiter-MCP-OAuth"},
     )
     with open_safe_url(request, timeout=15, _allow_loopback_test=allow_loopback_test) as response:
         payload = json.loads(response.read(131072).decode("utf-8"))
@@ -124,12 +124,12 @@ def _github_mcp_oauth_metadata(
     clean_mcp_url = validate_outbound_url(mcp_url, _allow_loopback_test=allow_loopback_test)
     init_body = {
         "jsonrpc": "2.0",
-        "id": "tzone-oauth-discovery",
+        "id": "loopiter-oauth-discovery",
         "method": "initialize",
         "params": {
             "protocolVersion": "2025-03-26",
             "capabilities": {},
-            "clientInfo": {"name": "tzone-agent", "version": "2.0.0"},
+            "clientInfo": {"name": "loopiter-agent", "version": "2.0.0"},
         },
     }
     request = Request(
@@ -137,7 +137,7 @@ def _github_mcp_oauth_metadata(
         data=json.dumps(init_body).encode("utf-8"),
         method="POST",
         headers={
-            "User-Agent": "TzoneMCPClient/2.0",
+            "User-Agent": "LoopiterMCPClient/2.0",
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": "2025-03-26",
@@ -167,7 +167,7 @@ def _github_mcp_oauth_metadata(
     if not resource_match:
         raise ValueError(
             "GitHub MCP returned 401 without a resource_metadata URL in WWW-Authenticate; "
-            "Tzone cannot safely identify the authorization server."
+            "Loopiter cannot safely identify the authorization server."
         )
     resource_metadata_url = resource_match.group(1)
     resource_metadata = _fetch_oauth_json(
@@ -460,7 +460,7 @@ class Handler(BaseHTTPRequestHandler):
                 with open(index_file, "r", encoding="utf-8") as f:
                     self.send_html(200, f.read())
             else:
-                self.send_html(200, "<h1>Tzone Backend Running</h1>")
+                self.send_html(200, "<h1>Loopiter Backend Running</h1>")
             return
 
         if path == "/api/oauth/github/callback":
@@ -917,12 +917,12 @@ class Handler(BaseHTTPRequestHandler):
         title = "GitHub connected" if success else "GitHub connection not completed"
         page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} · Tzone</title>
+<title>{title} · Loopiter</title>
 <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1118;color:#e5edf5;font:15px system-ui,sans-serif}}
 main{{max-width:460px;margin:24px;padding:28px;border:1px solid #273443;border-radius:16px;background:#111b26}}
 h1{{font-size:22px;margin:0 0 10px}}p{{color:#b4c1ce;line-height:1.55}}a{{color:#5eead4}}</style></head>
-<body><main><h1>{title}</h1><p>{html.escape(message)}</p><p>You can close this window and return to Tzone.</p>
-<a href="{html.escape(UI_ORIGIN, quote=True)}" target="_blank" rel="noopener noreferrer">Return to Tzone</a></main>
+<body><main><h1>{title}</h1><p>{html.escape(message)}</p><p>You can close this window and return to Loopiter.</p>
+<a href="{html.escape(UI_ORIGIN, quote=True)}" target="_blank" rel="noopener noreferrer">Return to Loopiter</a></main>
 <script>
 try {{
   if (window.opener) {{
@@ -942,7 +942,7 @@ try {{
                 {
                     "error": (
                         "GitHub OAuth is not configured yet. Add GITHUB_OAUTH_CLIENT_ID and "
-                        "GITHUB_OAUTH_CLIENT_SECRET to the tzone-web Render service."
+                        "GITHUB_OAUTH_CLIENT_SECRET to the Loopiter backend Render service."
                     ),
                     "callback_url": _github_oauth_redirect_uri(),
                 },
@@ -997,14 +997,14 @@ try {{
         oauth_error = (query.get("error") or [""])[0]
         if not state or len(state) > 256:
             self._github_oauth_result_page(
-                success=False, status=400, message="The authorization state is missing or invalid. Start again from Tzone."
+                success=False, status=400, message="The authorization state is missing or invalid. Start again from Loopiter."
             )
             return
 
         saved_state = self.db.consume_github_oauth_state(state)
         if not saved_state:
             self._github_oauth_result_page(
-                success=False, status=400, message="This sign-in request has expired or was already used. Start again from Tzone."
+                success=False, status=400, message="This sign-in request has expired or was already used. Start again from Loopiter."
             )
             return
         if oauth_error:
@@ -1014,7 +1014,7 @@ try {{
             return
         if not code or len(code) > 2048:
             self._github_oauth_result_page(
-                success=False, status=400, message="GitHub did not return a valid authorization code. Start again from Tzone."
+                success=False, status=400, message="GitHub did not return a valid authorization code. Start again from Loopiter."
             )
             return
 
@@ -1022,14 +1022,14 @@ try {{
         client_secret = os.environ.get("GITHUB_OAUTH_CLIENT_SECRET", "").strip()
         if not client_id or not client_secret:
             self._github_oauth_result_page(
-                success=False, status=503, message="GitHub OAuth is not configured on the Tzone backend."
+                success=False, status=503, message="GitHub OAuth is not configured on the Loopiter backend."
             )
             return
 
         server = self.db.get_mcp_server(saved_state["server_id"], include_raw_secrets=True)
         if not server or (server.get("url") or "").rstrip("/") != "https://api.githubcopilot.com/mcp":
             self._github_oauth_result_page(
-                success=False, status=404, message="The GitHub MCP server was removed or changed. Re-add it in Tzone and connect again."
+                success=False, status=404, message="The GitHub MCP server was removed or changed. Re-add it in Loopiter and connect again."
             )
             return
 
@@ -1039,7 +1039,7 @@ try {{
             )
         except (HTTPError, URLError, TimeoutError, ValueError, SSRFBlockedError):
             self._github_oauth_result_page(
-                success=False, status=502, message="Tzone could not rediscover GitHub's OAuth token endpoint. Start the connection again."
+                success=False, status=502, message="Loopiter could not rediscover GitHub's OAuth token endpoint. Start the connection again."
             )
             return
 
@@ -1058,7 +1058,7 @@ try {{
             headers={
                 "Accept": "application/json",
                 "Content-Type": "application/x-www-form-urlencoded",
-                "User-Agent": "Tzone-MCP-OAuth",
+                "User-Agent": "Loopiter-MCP-OAuth",
             },
             method="POST",
         )
@@ -1083,7 +1083,7 @@ try {{
             headers={
                 "Authorization": f"Bearer {access_token}",
                 "Accept": "application/vnd.github+json",
-                "User-Agent": "Tzone-MCP-OAuth",
+                "User-Agent": "Loopiter-MCP-OAuth",
             },
         )
         try:
@@ -1091,7 +1091,7 @@ try {{
                 github_user = json.loads(response.read(65536).decode("utf-8"))
         except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError):
             self._github_oauth_result_page(
-                success=False, status=502, message="GitHub issued a token, but Tzone could not verify the GitHub account."
+                success=False, status=502, message="GitHub issued a token, but Loopiter could not verify the GitHub account."
             )
             return
 
@@ -1107,7 +1107,7 @@ try {{
             enabled=bool(server.get("enabled", True)),
         )
 
-        discovery_message = "GitHub authorization was saved. Refresh tools in Tzone if they are not listed yet."
+        discovery_message = "GitHub authorization was saved. Refresh tools in Loopiter if they are not listed yet."
         try:
             disc = self.mcp_client.discover_tools(
                 url=server["url"],
@@ -1736,7 +1736,7 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", "10000"))
     srv = TzoneHTTPServer(("0.0.0.0", port), Handler)
     print(
-        f"Tzone Multimodal MCP Agent listening on port {port} "
+        f"Loopiter Multimodal AI listening on port {port} "
         f"(DB: {srv.services['db'].active_mode}, Media: {srv.services['media_store'].status_info()['active_mode']})",
         flush=True,
     )

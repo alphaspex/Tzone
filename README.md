@@ -1,6 +1,6 @@
-# Tzone — Multimodal Custom-Reasoning MCP Agent
+# Loopiter — Multimodal AI Workspace
 
-Tzone is an ultra-lightweight, password-protected multimodal MCP agent designed for **Render Free Docker** (`tzone-web`, 512 MB RAM) and **Render Static Site** (`tzone-ui`, zero-build).
+Loopiter is an ultra-lightweight, password-protected multimodal MCP agent designed for **Render Free Docker** (`tzone-web`, 512 MB RAM) and **Render Static Site** (`tzone-ui`, zero-build).
 
 ## Architecture Highlights
 
@@ -51,7 +51,7 @@ The four provider MCP entries can be added from **MCP & Tools → Connect provid
 
 ## Chat UX
 
-- User messages can be edited and continued from that exact point. Tzone keeps the edited user turn and removes later turns before generating again.
+- User messages can be edited and continued from that exact point. Loopiter keeps the edited user turn and removes later turns before generating again.
 - The chat layout adapts to phones and tablets with an off-canvas conversation drawer and touch-sized composer controls.
 
 ## Running Tests Locally
