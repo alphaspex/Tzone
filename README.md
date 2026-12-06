@@ -15,7 +15,7 @@ Loopiter is an ultra-lightweight, password-protected multimodal MCP agent design
 3. **Three Custom Reasoning Modes (Streamed Live via SSE)**
    - `fast`: 2-call chain (`Call 1: Tactical Plan + Tool Calls` → execute tools → `Call 2: Streamed Final Answer`).
    - `thinking`: 4-stage chain (`Stage 1: Planner` → `Stage 2: Executor` tool/media loop → `Stage 3: Critic/Verifier` with max 1 `REVISE` pass → `Stage 4: Final Synthesizer`).
-   - `ultra`: Reserved empty placeholder in UI and `backend/agent_engine.py` (`run_ultra_mode`) for custom future pipelines.
+   - `ultra`: Deep multi-stage pipeline using the full Thinking workflow with a larger synthesis budget and stricter low-temperature final synthesis. All three modes require `NVIDIA_API_KEY`.
 
 4. **Pure-Python Remote MCP Client & Custom HTTP/Webhook Tools**
    - Supports **Streamable HTTP (`2025-03-26+`)** and **Legacy HTTP+SSE (`2024-11-05`)** with automatic protocol detection, `mcpServers` JSON import, and live tool discovery/testing (no heavy `stdio` Node/uv runtimes).
