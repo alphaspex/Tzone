@@ -21,6 +21,8 @@ services:
         value: /tmp/tzone.db
       - key: CF_D1_AUTO_FALLBACK
         value: "0"
+      - key: GITHUB_OAUTH_REDIRECT_URI
+        value: https://tzone-web.onrender.com/api/oauth/github/callback
 
   - type: web
     name: tzone-ui
