@@ -126,17 +126,14 @@ def _github_mcp_oauth_metadata(
             raise ValueError(f"GitHub MCP OAuth discovery expected HTTP 401, got HTTP {exc.code}.") from exc
         challenge = exc.headers.get("WWW-Authenticate", "")
 
-    attrs = {
-        key.lower(): value.strip('"')
-        for key, value in re.findall(
-            r'([A-Za-z0-9_-]+)\\s*=\\s*("([^"]*)"|[^,\\s]+)',
-            challenge,
-        )
-        for value in [value if value.startswith('"') else value]
-    }
-    # Parse the challenge separately to handle quoted and unquoted auth parameters.
+    attrs: dict[str, str] = {}
+    for match in re.finditer(
+        r'([A-Za-z0-9_-]+)\s*=\s*("([^"]*)"|[^,\s]+)',
+        challenge,
+    ):
+        attrs[match.group(1).lower()] = match.group(3) or match.group(4)
     resource_match = re.search(
-        r'resource_metadata\\s*=\\s*"?([^",\\s]+)"?',
+        r'resource_metadata\s*=\s*"?([^",\s]+)"?',
         challenge,
         flags=re.IGNORECASE,
     )
