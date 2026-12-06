@@ -8,7 +8,17 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    healthCheckPath: /api/health
     autoDeployTrigger: commit
+    envVars:
+      - key: CF_ACCOUNT_ID
+        value: a966d6bd6012302f878f408d6cc287e5
+      - key: CF_D1_DATABASE_ID
+        value: 0f8fa14c-5011-4c34-97ec-a8e0ecd5aa2d
+      - key: CF_D1_GATEWAY_URL
+        value: https://tzone-d1-gateway.tzone-alphaspex.workers.dev
+      - key: SQLITE_DB_PATH
+        value: /tmp/tzone.db
 
   - type: web
     name: tzone-ui

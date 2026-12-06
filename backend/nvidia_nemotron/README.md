@@ -17,21 +17,22 @@ The client uses Python's standard library; no extra package installation is need
         call_nemotron_3_nano_omni_30b_a3b_reasoning,
     )
 
-    # Super VL: custom sampling, reasoning and output budget.
+    # Super VL: custom sampling and output budget (up to 131072 tokens; zero native reasoning enforced).
     result = call_nemotron_35_super_vl_120b_a12b(
-        messages=[{"role": "user", "content": "Explain this image."}],
-        temperature=0.7,
-        top_p=0.9,
-        max_tokens=2048,
-        reasoning_effort="low",
+        messages=[{"role": "user", "content": "Explain this architecture."}],
+        temperature=0.6,
+        max_tokens=16384,
+        reasoning_effort="none",
+        chat_template_kwargs={"enable_thinking": False},
         stream=False,
     )
 
-    # Nano Omni: custom reasoning budget and output budget.
+    # Nano Omni: on-demand multimodal perception inside inspect_media (zero native reasoning enforced).
     result = call_nemotron_3_nano_omni_30b_a3b_reasoning(
         messages=[{"role": "user", "content": "Summarize this audio."}],
-        reasoning_budget=8192,
-        max_tokens=4096,
+        reasoning_budget=-1,
+        chat_template_kwargs={"enable_thinking": False},
+        max_tokens=8192,
         stream=False,
     )
 
@@ -40,9 +41,9 @@ The client uses Python's standard library; no extra package installation is need
 - call_nemotron_35_super_vl_120b_a12b(messages, **params)
 - call_nemotron_3_nano_omni_30b_a3b_reasoning(messages, **params)
 
-Each method fixes the exact model ID and request structure. Both default to reasoning disabled: Super VL uses reasoning_effort="none"; Nano Omni uses chat_template_kwargs={"enable_thinking": False}. Override either default per call with the relevant parameter. Pass custom supported API fields as keyword arguments; do not rebuild the HTTP payload. Unknown model parameters and documented numeric bounds are checked before sending.
+Each method fixes the exact model ID and strictly locks native reasoning OFF (`reasoning_effort="none"` + `enable_thinking=False` on Super VL 120B; `reasoning_budget=-1` + `enable_thinking=False` on Nano Omni 30B). Shared calls pass through a 30 RPM sliding-window pacer (`GLOBAL_NIM_PACER`) with automatic HTTP 429 retry.
 
-api_key and timeout are wrapper controls, not NVIDIA JSON body fields. The API key defaults to NVIDIA_API_KEY; timeout defaults to 300 seconds.
+api_key, timeout, pacer, max_retries, on_pace_wait, and on_retry are wrapper controls, not NVIDIA JSON body fields. The API key defaults to NVIDIA_API_KEY; timeout defaults to 300 seconds.
 
 ## Streaming
 

@@ -5,9 +5,9 @@ https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning/apirefere
 """
 from __future__ import annotations
 
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
-from ._client import invoke_model
+from ._client import SlidingWindowRateLimiter, invoke_model
 
 MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
 
@@ -15,54 +15,25 @@ MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
 #
 # messages (required; minimum 1 item)
 #   list[object]. Each message has:
-#   - role (required; the current model API reference lists the field but does
-#     not publish an enum here; use system, user, assistant or tool as needed).
+#   - role (required): system, user, assistant or tool.
 #   - content (required): string | list[object]. For multimodal user input use
 #     typed parts: text, image_url, video_url, audio_url, or input_audio when
-#     supported by the endpoint schema. Image URLs may be normal URLs or data
-#     URIs. The docs state array content parts are not supported for system or
+#     supported by the endpoint schema. Image/audio/video URLs may be normal URLs
+#     or base64 data URIs. Array content parts are not supported for system or
 #     assistant messages.
 #
 # model (required string; fixed to MODEL below)
 #   nvidia/nemotron-3-nano-omni-30b-a3b-reasoning.
 #
-# max_tokens (optional integer | null; default 65536)
-#   Maximum generated tokens. The current model API reference does not publish
-#   an explicit numeric minimum or maximum for this field.
+# max_tokens (optional integer | null; default 16384)
+#   Maximum generated tokens.
 #
-# reasoning_budget (optional integer; default 16384; range -1..32768)
-#   Maximum number of internal reasoning tokens before the reasoning trace is
-#   forced to end. Set -1 to disable budget enforcement.
+# reasoning_budget (enforced to -1 ALWAYS for Tzone)
+#   Set -1 to disable reasoning budget enforcement alongside enable_thinking=False.
 #
-# seed (optional integer | null; no default or numeric range published)
-#   Changing the seed varies the response; keeping it fixed can make results
-#   reproducible when all other request parameters are unchanged.
-#
-# stream (optional boolean | null; default true)
-#   true returns server-sent event chunks; false returns one JSON response.
-#
-# temperature (optional number | null; default 0.6; range 0..2)
-#   Higher values make output more random; lower values make it more focused.
-#   NVIDIA recommends changing temperature OR top_p, not both.
-#
-# top_p (optional number | null; default 0.95)
-#   Nucleus-sampling probability mass. The model-specific API reference does
-#   not print explicit numeric bounds; probability mass is conventionally
-#   greater than 0 and at most 1.
-#
-# HTTP headers:
-#   Authorization: Bearer NVIDIA_API_KEY (required)
-#   Content-Type: application/json (required)
-#   Accept: application/json or text/event-stream (selected from stream)
-#
-# NVIDIA's model card documents reasoning control through
-# chat_template_kwargs.enable_thinking (false disables reasoning). This
-# template field is supported by the hosted NIM endpoint even though it is
-# not shown among the 8 standard API-reference parameters.
-#
-# The standard API-reference fields are: model, messages, max_tokens,
-# reasoning_budget, seed, stream, temperature and top_p.
-# Unsupported fields are rejected instead of silently sent to this model.
+# chat_template_kwargs (enforced {"enable_thinking": False} ALWAYS)
+#   Disables internal chain-of-thought reasoning so Nano Omni acts purely as
+#   Tzone's fast on-demand multimodal perception model inside `inspect_media`.
 
 ALLOWED_PARAMETERS = {
     "max_tokens",
@@ -75,10 +46,10 @@ ALLOWED_PARAMETERS = {
 }
 
 DEFAULT_PARAMETERS = {
-    "max_tokens": 65536,
-    "reasoning_budget": 16384,
-    "stream": True,
-    "temperature": 0.6,
+    "max_tokens": 8192,
+    "reasoning_budget": -1,
+    "stream": False,
+    "temperature": 0.2,
     "top_p": 0.95,
     "chat_template_kwargs": {"enable_thinking": False},
 }
@@ -89,30 +60,36 @@ def call_nemotron_3_nano_omni_30b_a3b_reasoning(
     *,
     api_key: str | None = None,
     timeout: float = 300,
+    pacer: SlidingWindowRateLimiter | None = None,
+    max_retries: int = 4,
+    on_pace_wait: Callable[[float], None] | None = None,
+    on_retry: Callable[[int, int, float], None] | None = None,
     **params: Any,
 ) -> dict[str, Any] | Iterator[Any]:
-    """Call Nemotron 3 Nano Omni with custom NVIDIA chat parameters.
+    """Call Nemotron 3 Nano Omni 30B A3B with strict zero native reasoning.
 
-    Pass messages as the normal chat messages array. Any other documented
-    model parameter may be overridden by keyword, for example:
-        call_nemotron_3_nano_omni_30b_a3b_reasoning(
-            messages=[{"role": "user", "content": "Summarize this clip."}],
-            reasoning_budget=8192,
-            max_tokens=4096,
-            chat_template_kwargs={"enable_thinking": True},
-            stream=False,
-        )
-
-    With stream=True (the NVIDIA API default), the return value is an iterator
-    yielding decoded SSE event objects. With stream=False, it is a JSON dict.
+    Always enforces:
+    - `chat_template_kwargs={"enable_thinking": False}`
+    - `reasoning_budget=-1`
     """
+    enforced = dict(params)
+    enforced["reasoning_budget"] = -1
+    existing_tpl = enforced.get("chat_template_kwargs")
+    tpl = dict(existing_tpl) if isinstance(existing_tpl, dict) else {}
+    tpl["enable_thinking"] = False
+    enforced["chat_template_kwargs"] = tpl
+
     return invoke_model(
         model=MODEL,
         messages=messages,
-        parameters=params,
+        parameters=enforced,
         allowed_parameters=ALLOWED_PARAMETERS,
         defaults=DEFAULT_PARAMETERS,
         api_key=api_key,
         timeout=timeout,
         allow_nullable_stream=True,
+        pacer=pacer,
+        max_retries=max_retries,
+        on_pace_wait=on_pace_wait,
+        on_retry=on_retry,
     )

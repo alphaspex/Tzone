@@ -5,11 +5,12 @@ https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b/apireference
 """
 from __future__ import annotations
 
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
-from ._client import invoke_model
+from ._client import SlidingWindowRateLimiter, invoke_model
 
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+MAX_TOKENS_LIMIT = 131072
 
 # Complete documented POST body parameters for this model:
 #
@@ -38,8 +39,8 @@ MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 # max_tokens (optional integer; default 16384; range 1..131072)
 #   Maximum generated tokens. NVIDIA's hosted completion budget is capped at 131072.
 #
-# reasoning_effort (optional string enum; default none)
-#   none | low | high. Controls the model's reasoning mode.
+# reasoning_effort (enforced to "none" ALWAYS for Tzone custom reasoning)
+#   none | low | high. Tzone locks native reasoning strictly OFF ("none").
 #
 # seed (optional integer | null; default 42)
 #   Best-effort deterministic sampling when all other parameters are held constant.
@@ -53,8 +54,8 @@ MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 # tools (optional list[object])
 #   Tool/function definitions available to the model.
 #
-# tool_choice (optional string | object)
-#   Tool selection mode or a specific function selection object.
+# tool_choice (enforced to "auto" when tools are provided unless "none")
+#   Avoids vLLM forced-tool-choice invented arguments on zero-property tools.
 #
 # parallel_tool_calls (optional boolean; default true)
 #   Whether the model may request multiple tools in one response.
@@ -68,17 +69,8 @@ MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 #   Stream usage configuration: include_usage (boolean) and
 #   continuous_usage_stats (boolean).
 #
-# chat_template_kwargs (optional object)
-#   NVIDIA chat-template options. Prefer reasoning_effort for none/low/high.
-#   The NVIDIA example also demonstrates enable_thinking as a template option.
-#
-# HTTP headers:
-#   Authorization: Bearer NVIDIA_API_KEY (required)
-#   Content-Type: application/json (required)
-#   Accept: application/json or text/event-stream (selected from stream)
-#
-# The wrapper fixes model and messages, applies the documented defaults, and
-# accepts any of the remaining documented body fields as keyword parameters.
+# chat_template_kwargs (enforced enable_thinking=False ALWAYS)
+#   NVIDIA chat-template options. Tzone strictly sets {"enable_thinking": False}.
 
 ALLOWED_PARAMETERS = {
     "temperature",
@@ -97,10 +89,11 @@ ALLOWED_PARAMETERS = {
 }
 
 DEFAULT_PARAMETERS = {
-    "temperature": 1,
+    "temperature": 0.6,
     "top_p": 0.95,
     "max_tokens": 16384,
     "reasoning_effort": "none",
+    "chat_template_kwargs": {"enable_thinking": False},
     "seed": 42,
     "stream": True,
     "parallel_tool_calls": True,
@@ -112,29 +105,47 @@ def call_nemotron_35_super_vl_120b_a12b(
     *,
     api_key: str | None = None,
     timeout: float = 300,
+    pacer: SlidingWindowRateLimiter | None = None,
+    max_retries: int = 4,
+    on_pace_wait: Callable[[float], None] | None = None,
+    on_retry: Callable[[int, int, float], None] | None = None,
     **params: Any,
 ) -> dict[str, Any] | Iterator[Any]:
-    """Call Nemotron 3.5 Super VL with custom NVIDIA chat parameters.
+    """Call Nemotron 3.5 Super VL 120B A12B with strict zero native reasoning.
 
-    Pass messages as the normal chat messages array. Any other documented
-    NVIDIA body parameter may be overridden by keyword, for example:
-        call_nemotron_35_super_vl_120b_a12b(
-            messages=[{"role": "user", "content": "Describe this image."}],
-            max_tokens=2048,
-            reasoning_effort="low",
-            stream=False,
-        )
-
-    With stream=True (the NVIDIA API default), the return value is an iterator
-    yielding decoded SSE event objects. With stream=False, it is a JSON dict.
+    Always enforces:
+    - `reasoning_effort="none"`
+    - `chat_template_kwargs={"enable_thinking": False}`
+    - `tool_choice="auto"` whenever `tools` are supplied (unless `"none"` is explicitly set)
+    - `max_tokens` clamped/validated in `1..131072`
     """
+    enforced = dict(params)
+    # Strictly lock native reasoning OFF on every call
+    enforced["reasoning_effort"] = "none"
+    existing_tpl = enforced.get("chat_template_kwargs")
+    tpl = dict(existing_tpl) if isinstance(existing_tpl, dict) else {}
+    tpl["enable_thinking"] = False
+    enforced["chat_template_kwargs"] = tpl
+
+    tools = enforced.get("tools")
+    if isinstance(tools, list) and len(tools) > 0:
+        if enforced.get("tool_choice") != "none":
+            enforced["tool_choice"] = "auto"
+    else:
+        enforced.pop("tools", None)
+        enforced.pop("tool_choice", None)
+
     return invoke_model(
         model=MODEL,
         messages=messages,
-        parameters=params,
+        parameters=enforced,
         allowed_parameters=ALLOWED_PARAMETERS,
         defaults=DEFAULT_PARAMETERS,
         api_key=api_key,
         timeout=timeout,
-        max_tokens_limit=131072,
+        max_tokens_limit=MAX_TOKENS_LIMIT,
+        pacer=pacer,
+        max_retries=max_retries,
+        on_pace_wait=on_pace_wait,
+        on_retry=on_retry,
     )

@@ -64,7 +64,7 @@ response = call_nemotron_35_super_vl_120b_a12b(
 )
 ```
 
-To enable reasoning, use `reasoning_effort="low"` or `"high"`.
+To keep Tzone on its custom multi-call reasoning chains (`fast` and `thinking`), `call_nemotron_35_super_vl_120b_a12b` strictly enforces `reasoning_effort="none"`, `chat_template_kwargs={"enable_thinking": False}`, and `tool_choice="auto"` (when `tools` are supplied), while `sanitize_tool_call_arguments` strips invented keys on zero-property tools.
 
 ## 3. Nemotron 3 Nano Omni 30B A3B Reasoning
 
@@ -75,37 +75,34 @@ Function: `call_nemotron_3_nano_omni_30b_a3b_reasoning(messages, **params)`
 | Parameter | Type | Default | Allowed values / limits |
 |---|---|---:|---|
 | `messages` | list of message objects | Required | At least one message |
-| `max_tokens` | integer or null | `65536` | At least `1` when set; NVIDIA reference gives no maximum |
-| `reasoning_budget` | integer | `16384` | `-1` to `32768`; `-1` disables budget enforcement |
+| `max_tokens` | integer or null | `8192` | At least `1` when set |
+| `reasoning_budget` | integer | `-1` (enforced) | Locked to `-1` (budget enforcement disabled) |
 | `seed` | integer or null | Not set | No numeric range published |
-| `stream` | boolean or null | `true` | `true` for event stream, `false` for one response |
-| `temperature` | number or null | `0.6` | `0` to `2` |
+| `stream` | boolean or null | `false` | `true` for event stream, `false` for one response |
+| `temperature` | number or null | `0.2` | `0` to `2` |
 | `top_p` | number or null | `0.95` | Greater than `0`, up to `1` |
-| `chat_template_kwargs` | object | `{"enable_thinking": false}` | Set `enable_thinking` to `true` to enable reasoning |
+| `chat_template_kwargs` | object | `{"enable_thinking": false}` (enforced) | Locked to `{"enable_thinking": false}` |
 
 ### Message format
 
 Each item in `messages` is an object:
 
 - `role` (required): use `system`, `user`, `assistant`, or `tool` as needed.
-- `content` (required): text or a list of typed content parts. Supported input types can include `text`, `image_url`, `video_url`, `audio_url`, or `input_audio`, depending on the endpoint schema. Content-part arrays are not supported for system or assistant messages.
+- `content` (required): text or a list of typed content parts (`text`, `image_url`, `video_url`, `audio_url`). Content-part arrays are not supported for system or assistant messages.
 
-### Example
+### Example (`inspect_media` perception call)
 
 ```python
 response = call_nemotron_3_nano_omni_30b_a3b_reasoning(
     messages=[{"role": "user", "content": "Summarize this audio."}],
     max_tokens=4096,
-    reasoning_budget=8192,
+    reasoning_budget=-1,
+    chat_template_kwargs={"enable_thinking": False},
     stream=False,
 )
 ```
 
-Thinking is **off by default**. Enable it for a call with:
-
-```python
-chat_template_kwargs={"enable_thinking": True}
-```
+Native thinking is **strictly locked off** on both models (`enable_thinking=False`) and shared calls are paced through a thread-safe **30 RPM sliding-window rate limiter** (`GLOBAL_NIM_PACER`) with automatic HTTP `429` (`Retry-After` + exponential backoff) retry.
 
 ## 4. Can I pass only some parameters?
 
