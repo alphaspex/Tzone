@@ -220,7 +220,7 @@
         <section class="login-screen" id="login-screen">
           <div class="login-card">
             <div class="brand-mark">TZ</div>
-            <h1>Sign in to Tzone</h1>
+            <h1>Sign in to Loopiter</h1>
             <p>Custom-reasoning multimodal MCP workspace powered by NVIDIA Nemotron 120B &amp; Nano Omni 30B.</p>
             <form id="login-form" class="login-row">
               <input id="password-input" class="field-input" type="password" placeholder="Access password" autocomplete="current-password" required>
@@ -240,7 +240,7 @@
             <div class="brand-cluster">
               <div class="brand-mark">TZ</div>
               <div>
-                <div class="brand-title">Tzone</div>
+                <div class="brand-title">Loopiter</div>
                 <div class="brand-sub">Your AI workspace</div>
               </div>
             </div>
@@ -408,9 +408,9 @@
     const dbMode = state.status.db?.active_mode || "sqlite_fallback";
     const dbLabel =
       dbMode === "d1_rest"
-        ? "D1 REST (tzone-db)"
+        ? "Cloudflare D1 REST"
         : dbMode === "d1_gateway"
-        ? "D1 Gateway (tzone-db)"
+        ? "Cloudflare D1 Gateway"
         : "SQLite Fallback";
     const mediaMode = state.status.media?.active_mode || "local_fallback";
     const mediaLabel =
@@ -1044,7 +1044,7 @@
         <form id="mcp-form" class="card-section">
           <h3>${editing ? `Edit MCP server: ${escapeHtml(editing.name)}` : "Connect an MCP server"}</h3>
           <p style="margin:0 0 12px;color:var(--text-secondary);font-size:12.5px">
-            Enter the server name and URL. Tzone will connect, detect the protocol, and discover its tools automatically.
+            Enter the server name and URL. Loopiter will connect, detect the protocol, and discover its tools automatically.
           </p>
           <div>
             <label class="field-label" for="mcp-name-input">Name</label>
@@ -1681,7 +1681,7 @@
         const feedback = document.getElementById("mcp-oauth-feedback");
         const popup = window.open("about:blank", "tzone-github-oauth", "popup,width=560,height=760");
         if (!popup) {
-          if (feedback) feedback.textContent = "Allow pop-ups for Tzone to continue with GitHub sign-in.";
+          if (feedback) feedback.textContent = "Allow pop-ups for Loopiter to continue with GitHub sign-in.";
           return;
         }
         githubAuthBtn.disabled = true;
