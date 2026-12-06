@@ -489,6 +489,36 @@ class TzoneDatabase:
         )
         return [self._format_message(r) for r in rows]
 
+    def get_message(self, message_id: str) -> dict[str, Any] | None:
+        row = self.query_one("SELECT * FROM messages WHERE id = ?", [message_id])
+        return self._format_message(row) if row else None
+
+    def edit_user_message_and_truncate(self, message_id: str, content: str) -> dict[str, Any] | None:
+        """Edit one user turn and remove every later message so the chat can continue from it."""
+        row = self.query_one(
+            "SELECT id, conversation_id, seq, role FROM messages WHERE id = ?",
+            [message_id],
+        )
+        if not row:
+            return None
+        if row.get("role") != "user":
+            raise ValueError("Only user messages can be edited.")
+
+        clean_content = (content or "")[:32000]
+        self.query(
+            """UPDATE messages
+               SET content = ?, reasoning_mode = NULL, reasoning_trace_json = '[]',
+                   tool_calls_json = '[]', tool_call_id = NULL, model = NULL, usage_json = '{}'
+               WHERE id = ?""",
+            [clean_content, message_id],
+        )
+        self.query(
+            "DELETE FROM messages WHERE conversation_id = ? AND seq > ?",
+            [row["conversation_id"], row["seq"]],
+        )
+        self.touch_conversation(row["conversation_id"])
+        return self.get_conversation(row["conversation_id"])
+
     def add_message(
         self,
         *,

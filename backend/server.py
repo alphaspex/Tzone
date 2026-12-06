@@ -66,6 +66,33 @@ if not ACCESS_PASSWORD:
 
 MAX_JSON_BODY_BYTES = 4 * 1024 * 1024
 
+PROVIDER_MCP_PRESETS = {
+    "vercel": {
+        "name": "Vercel",
+        "url": "https://mcp.vercel.com",
+        "env": "VERCEL_MCP_TOKEN",
+        "note": "Vercel MCP primarily uses OAuth; bearer-token access depends on your Vercel MCP account/client permissions.",
+    },
+    "cloudflare": {
+        "name": "Cloudflare",
+        "url": "https://mcp.cloudflare.com/mcp",
+        "env": "CLOUDFLARE_MCP_TOKEN",
+        "note": "Use a Cloudflare API token with only the permissions required by the tools you want to use.",
+    },
+    "render": {
+        "name": "Render",
+        "url": "https://mcp.render.com/mcp",
+        "env": "RENDER_MCP_TOKEN",
+        "note": "Use a Render API key. The key is sent as a Bearer token from the backend.",
+    },
+    "huggingface": {
+        "name": "Hugging Face",
+        "url": "https://huggingface.co/mcp",
+        "env": "HF_MCP_TOKEN",
+        "note": "Hugging Face may use its browser sign-in flow; bearer-token support can vary by MCP auth configuration.",
+    },
+}
+
 
 def _github_oauth_redirect_uri() -> str:
     configured = os.environ.get("GITHUB_OAUTH_REDIRECT_URI", "").strip()
@@ -564,6 +591,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(201, {"conversation": conv})
             return
 
+        if path == "/api/mcp-servers/providers":
+            payload = self.read_payload()
+            if payload is None:
+                return
+            self._handle_setup_provider_mcp(payload)
+            return
+
         if path == "/api/mcp-servers":
             payload = self.read_payload()
             if payload is None:
@@ -630,6 +664,23 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path.rstrip("/")
         payload = self.read_payload()
         if payload is None:
+            return
+
+        if path.startswith("/api/messages/"):
+            message_id = unquote(path.split("/", 3)[3])
+            content = payload.get("content")
+            if not isinstance(content, str):
+                self.send_json(400, {"error": "Message content must be text."})
+                return
+            try:
+                conv = self.db.edit_user_message_and_truncate(message_id, content)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            if not conv:
+                self.send_json(404, {"error": "Message not found."})
+                return
+            self.send_json(200, {"conversation": _decorate_conversation(conv)})
             return
 
         if path.startswith("/api/conversations/"):
@@ -1088,6 +1139,75 @@ try {{
             message=discovery_message,
         )
 
+    def _handle_setup_provider_mcp(self, payload: dict[str, Any]) -> None:
+        provider = str(payload.get("provider") or "").strip().lower()
+        preset = PROVIDER_MCP_PRESETS.get(provider)
+        if not preset:
+            self.send_json(400, {"error": "Choose Vercel, Cloudflare, Render, or Hugging Face."})
+            return
+
+        env_name = preset["env"]
+        token = os.environ.get(env_name, "").strip()
+        configured = bool(token and token != ".")
+        secret_ref = "${TZONE_ENV:" + env_name + "}"
+        try:
+            saved = self.db.upsert_mcp_server(
+                name=preset["name"],
+                url=preset["url"],
+                transport="streamable_http",
+                headers={"Authorization": "Bearer " + secret_ref},
+                enabled=configured,
+            )
+            if configured:
+                try:
+                    discovery = self.mcp_client.discover_tools(
+                        url=preset["url"],
+                        headers={"Authorization": "Bearer " + secret_ref},
+                        transport="streamable_http",
+                        _allow_loopback_test=self.allow_loopback_test,
+                    )
+                    saved = self.db.update_mcp_discovery(
+                        saved["id"],
+                        detected_transport=discovery.get("detected_transport"),
+                        protocol_version=discovery.get("protocol_version"),
+                        tools=discovery.get("tools") or [],
+                        status="ok",
+                    ) or saved
+                    message = f"{preset['name']} credential found and MCP discovery succeeded."
+                except Exception as exc:
+                    saved = self.db.update_mcp_discovery(
+                        saved["id"],
+                        detected_transport=None,
+                        protocol_version=None,
+                        tools=None,
+                        status="error",
+                        error=str(exc),
+                    ) or saved
+                    message = f"Credential found, but {preset['name']} MCP discovery failed: {exc}"
+            else:
+                saved = self.db.update_mcp_discovery(
+                    saved["id"],
+                    detected_transport=None,
+                    protocol_version=None,
+                    tools=None,
+                    status="unknown",
+                    error=f"Add {env_name} in Render, then run setup again.",
+                ) or saved
+                message = f"Added {preset['name']}. Paste a credential into Render variable {env_name}, then run setup again."
+            self.send_json(
+                200,
+                {
+                    "provider": provider,
+                    "mcp_server": saved,
+                    "configured": configured,
+                    "env_variable": env_name,
+                    "note": preset["note"],
+                    "message": message,
+                },
+            )
+        except (ValueError, SSRFBlockedError) as exc:
+            self.send_json(400, {"error": str(exc)})
+
     def _handle_upsert_mcp_server(self, payload: dict[str, Any]) -> None:
         try:
             name = str(payload.get("name") or "").strip()
@@ -1375,10 +1495,11 @@ try {{
         prompt_text = str(payload.get("prompt") or "").strip()
         raw_media_ids = payload.get("media_ids") if isinstance(payload.get("media_ids"), list) else []
         media_ids = [str(m).strip() for m in raw_media_ids if isinstance(m, str) and str(m).strip()]
+        reuse_user_message_id = str(payload.get("reuse_user_message_id") or "").strip()
 
         # Support legacy `messages: [...]` array if `prompt` was not passed
         legacy_messages = payload.get("messages")
-        if not prompt_text and not media_ids:
+        if not prompt_text and not media_ids and not reuse_user_message_id:
             if not isinstance(legacy_messages, list) or not legacy_messages or len(legacy_messages) > 60:
                 self.send_json(400, {"error": "Provide a non-empty 'prompt' (or 1–60 'messages')."})
                 return None
@@ -1388,6 +1509,9 @@ try {{
                     return None
 
         conv = self.db.get_conversation(conv_id) if conv_id else None
+        if reuse_user_message_id and conv is None:
+            self.send_json(404, {"error": "Conversation not found for the edited message."})
+            return None
         if conv is None:
             seed_title = (
                 prompt_text[:68]
@@ -1416,7 +1540,21 @@ try {{
             )
 
         user_msg_record: dict[str, Any] | None = None
-        if prompt_text or media_ids:
+        if reuse_user_message_id:
+            edited_user_msg = self.db.get_message(reuse_user_message_id)
+            history = self.db.list_messages(conv["id"])
+            if (
+                not edited_user_msg
+                or edited_user_msg.get("conversation_id") != conv["id"]
+                or edited_user_msg.get("role") != "user"
+            ):
+                self.send_json(404, {"error": "Edited user message was not found in this conversation."})
+                return None
+            if not history or history[-1].get("id") != reuse_user_message_id:
+                self.send_json(409, {"error": "The edited message is not the conversation tail. Edit it again before continuing."})
+                return None
+            user_msg_record = edited_user_msg
+        elif prompt_text or media_ids:
             if media_ids:
                 self.db.attach_media_to_conversation(media_ids, conv["id"])
             user_msg_record = self.db.add_message(

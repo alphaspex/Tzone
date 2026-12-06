@@ -14,6 +14,7 @@ Ultra-lightweight design for 512MB Render Free Docker:
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import threading
@@ -29,6 +30,42 @@ from security import SSRFBlockedError, open_safe_url, validate_outbound_url
 
 LATEST_STREAMABLE_PROTOCOL = "2025-03-26"
 LEGACY_SSE_PROTOCOL = "2024-11-05"
+
+
+_MCP_ENV_TOKEN_ALLOWLIST = {
+    "VERCEL_MCP_TOKEN",
+    "CLOUDFLARE_MCP_TOKEN",
+    "RENDER_MCP_TOKEN",
+    "HF_MCP_TOKEN",
+}
+_MCP_ENV_TOKEN_RE = re.compile(r"\$\{TZONE_ENV:([A-Z0-9_]+)\}")
+
+
+def _resolve_mcp_headers(headers: dict[str, Any]) -> dict[str, str]:
+    """Expand only explicitly allowlisted Render env references; never persist secret values."""
+    resolved: dict[str, str] = {}
+    for raw_key, raw_value in (headers or {}).items():
+        key = str(raw_key).strip()
+        value = str(raw_value or "")
+        missing = False
+
+        def _replace(match: re.Match[str]) -> str:
+            nonlocal missing
+            env_name = match.group(1)
+            if env_name not in _MCP_ENV_TOKEN_ALLOWLIST:
+                missing = True
+                return ""
+            token = os.environ.get(env_name, "").strip()
+            if not token or token == ".":
+                missing = True
+                return ""
+            return token
+
+        value = _MCP_ENV_TOKEN_RE.sub(_replace, value)
+        if missing or not key or not value.strip() or "${TZONE_ENV:" in value:
+            continue
+        resolved[key] = value
+    return resolved
 
 
 class MCPClientError(RuntimeError):
@@ -539,10 +576,11 @@ class RemoteMCPClient:
     ) -> tuple[_StreamableHTTPSession | _LegacySSESession, str, dict[str, Any]]:
         validate_outbound_url(url, _allow_loopback_test=_allow_loopback_test)
         norm = (transport or "auto").strip().lower().replace("-", "_")
+        resolved_headers = _resolve_mcp_headers(headers or {})
 
         if norm == "streamable_http":
             sess = _StreamableHTTPSession(
-                url, headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
+                url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
             )
             try:
                 init_res = sess.initialize()
@@ -553,7 +591,7 @@ class RemoteMCPClient:
 
         if norm == "sse":
             sess_sse = _LegacySSESession(
-                url, headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
+                url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
             )
             try:
                 init_res = sess_sse.initialize()
@@ -565,7 +603,7 @@ class RemoteMCPClient:
         # Auto-detection: try modern Streamable HTTP (2025-03-26+) first, then fallback to Legacy HTTP+SSE (2024-11-05)
         streamable_err: Exception | None = None
         sess = _StreamableHTTPSession(
-            url, headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
+            url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
         )
         try:
             init_res = sess.initialize()
@@ -578,7 +616,7 @@ class RemoteMCPClient:
             sess.close()
 
         sess_sse = _LegacySSESession(
-            url, headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
+            url, resolved_headers, timeout=self.timeout, _allow_loopback_test=_allow_loopback_test
         )
         try:
             init_res = sess_sse.initialize()

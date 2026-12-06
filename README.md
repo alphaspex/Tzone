@@ -42,6 +42,17 @@ Tzone is an ultra-lightweight, password-protected multimodal MCP agent designed 
 | `HF_BUCKET_ID` | Required for bucket storage | Existing Hugging Face bucket `<owner>/<bucket>` |
 | `HF_BUCKET_MOUNT_DIR` | Optional | Local mount path when running `hf-mount` |
 | `UI_ORIGIN` | Optional | Allowed CORS frontend origin (defaults to `https://tzone-ui.onrender.com`) |
+| `VERCEL_MCP_TOKEN` | Optional | Provider MCP bearer credential; Vercel MCP may still require OAuth/trusted-client authorization |
+| `CLOUDFLARE_MCP_TOKEN` | Optional | Cloudflare API token used as a Bearer credential for its official MCP endpoint |
+| `RENDER_MCP_TOKEN` | Optional | Render API key used as a Bearer credential for its official MCP endpoint |
+| `HF_MCP_TOKEN` | Optional | Dedicated Hugging Face MCP credential; kept separate from `HF_TOKEN` used by bucket media storage |
+
+The four provider MCP entries can be added from **MCP & Tools → Connect provider MCPs**. Each secret stays in Render and is expanded only in memory by the backend. A single dot (`.`) means “not configured yet”; it is never sent to the provider.
+
+## Chat UX
+
+- User messages can be edited and continued from that exact point. Tzone keeps the edited user turn and removes later turns before generating again.
+- The chat layout adapts to phones and tablets with an off-canvas conversation drawer and touch-sized composer controls.
 
 ## Running Tests Locally
 
