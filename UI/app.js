@@ -972,60 +972,60 @@
     const pane = document.getElementById("tab-mcp-pane");
     if (!pane) return;
     const editing = state.mcpServers.find((s) => s.id === state.editingMcpId) || null;
+    const hasSavedHeaders = Object.keys(editing?.headers || {}).length > 0;
 
     pane.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:14px">
         <form id="mcp-form" class="card-section">
-          <h3>${editing ? `Edit Remote MCP: ${escapeHtml(editing.name)}` : "Add Remote MCP Server"}</h3>
+          <h3>${editing ? `Edit MCP server: ${escapeHtml(editing.name)}` : "Connect an MCP server"}</h3>
+          <p style="margin:0 0 12px;color:var(--text-secondary);font-size:12.5px">
+            Enter the server name and URL. Tzone will connect, detect the protocol, and discover its tools automatically.
+          </p>
           <div>
-            <label class="field-label" for="mcp-name-input">Server Name</label>
-            <input id="mcp-name-input" class="field-input" placeholder="e.g. github-remote or docs-mcp" value="${escapeHtml(editing?.name || "")}" required>
+            <label class="field-label" for="mcp-name-input">Name</label>
+            <input id="mcp-name-input" class="field-input" placeholder="e.g. GitHub" value="${escapeHtml(editing?.name || "")}" autocomplete="off" required>
           </div>
           <div>
-            <label class="field-label" for="mcp-url-input">Remote Endpoint URL (HTTPS / HTTP)</label>
-            <input id="mcp-url-input" class="field-input" placeholder="https://example.com/mcp" value="${escapeHtml(editing?.url || "")}" required>
+            <label class="field-label" for="mcp-url-input">Server URL</label>
+            <input id="mcp-url-input" class="field-input" type="url" inputmode="url" placeholder="https://example.com/mcp" value="${escapeHtml(editing?.url || "")}" autocomplete="url" required>
           </div>
-          <div>
-            <label class="field-label" for="mcp-transport-select">Protocol Transport</label>
-            <select id="mcp-transport-select" class="field-input">
-              <option value="auto" ${(!editing || editing.transport === "auto") ? "selected" : ""}>Auto-Detect (Streamable HTTP 2025-03-26+ → SSE 2024-11-05)</option>
-              <option value="streamable_http" ${editing?.transport === "streamable_http" ? "selected" : ""}>Streamable HTTP (2025-03-26+)</option>
-              <option value="sse" ${editing?.transport === "sse" ? "selected" : ""}>Legacy HTTP + SSE (2024-11-05)</option>
-            </select>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
-              <span class="field-label" style="margin:0">Secret / Auth Headers (Masked at rest)</span>
+
+          <details class="mcp-advanced" ${hasSavedHeaders ? "open" : ""}>
+            <summary>Authentication headers (optional)</summary>
+            <p style="margin:8px 0;color:var(--text-secondary);font-size:12px">Most servers only need a URL. Add headers only when your server requires a token or other credentials.</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 5px">
+              <span class="field-label" style="margin:0">Request headers</span>
               <button type="button" id="mcp-add-header-btn" class="btn-ghost" style="font-size:11.5px;padding:2px 7px">+ Header</button>
             </div>
             <div id="mcp-headers-list" style="display:flex;flex-direction:column;gap:6px">
               ${renderKvHeadersHtml("mcp", editing?.headers || {})}
             </div>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button type="submit" class="btn-primary">${editing ? "Update &amp; Discover" : "Save &amp; Discover Tools"}</button>
+          </details>
+
+          <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
+            <button type="submit" class="btn-primary">${editing ? "Save changes &amp; reconnect" : "Connect"}</button>
             ${editing ? `<button type="button" id="mcp-cancel-edit-btn" class="btn-secondary">Cancel</button>` : ""}
           </div>
           <div id="mcp-form-feedback" class="status-feedback" style="margin:0"></div>
         </form>
 
-        <div class="card-section">
-          <h3>Import <code>mcpServers</code> JSON</h3>
-          <textarea id="mcp-import-textarea" class="mono-textarea" placeholder='{"mcpServers": {"my-server": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}}}}'></textarea>
+        <details class="card-section mcp-advanced">
+          <summary>Import MCP config JSON</summary>
+          <textarea id="mcp-import-textarea" class="mono-textarea" style="margin-top:10px" placeholder='{"mcpServers": {"github": {"url": "https://example.com/mcp"}}}'></textarea>
           <div style="display:flex;gap:8px;align-items:center">
             <button type="button" id="mcp-import-btn" class="btn-secondary">Import JSON Config</button>
             <span id="mcp-import-feedback" style="font-size:12px;color:var(--text-secondary)"></span>
           </div>
-        </div>
+        </details>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:14px">
         <div class="card-section">
-          <h3>Configured Remote MCP Servers (${state.mcpServers.length})</h3>
+          <h3>Connected MCP servers (${state.mcpServers.length})</h3>
           <div id="mcp-servers-list" style="display:flex;flex-direction:column;gap:10px">
             ${
               !state.mcpServers.length
-                ? `<div style="color:var(--text-muted);font-size:12.5px">No remote MCP servers configured yet.</div>`
+                ? `<div style="color:var(--text-muted);font-size:12.5px">No MCP servers connected yet.</div>`
                 : state.mcpServers
                     .map(
                       (s) => `
@@ -1037,10 +1037,14 @@
                   </div>
                   <span class="telemetry-pill">
                     <span class="dot ${s.last_status === "ok" ? "" : "amber"}"></span>
-                    ${escapeHtml(s.detected_transport || s.transport)} ${s.protocol_version ? `(${escapeHtml(s.protocol_version)})` : ""}
+                    ${s.last_status === "ok" ? "Connected" : s.last_status === "error" ? "Connection failed" : "Not checked"}
                   </span>
                 </div>
-                ${s.last_error ? `<div style="font-size:11.5px;color:#fca5a5">${escapeHtml(s.last_error)}</div>` : ""}
+                <div style="font-size:11.5px;color:var(--text-secondary);margin-top:5px">
+                  ${escapeHtml(s.detected_transport || s.transport || "Auto-detect")} ${s.protocol_version ? `· MCP ${escapeHtml(s.protocol_version)}` : ""}
+                  · ${(s.tools || []).length} tools discovered
+                </div>
+                ${s.last_error ? `<div style="font-size:11.5px;color:#fca5a5;margin-top:6px">${escapeHtml(s.last_error)}</div>` : ""}
                 <div class="chip-list">
                   ${
                     (s.tools || []).length
@@ -1050,11 +1054,11 @@
                               `<button type="button" class="tool-chip" data-pick-mcp-test="${escapeHtml(s.id)}" data-tool-name="${escapeHtml(t.name)}" title="${escapeHtml(t.description || "")}">⚡ ${escapeHtml(t.name)}</button>`
                           )
                           .join("")
-                      : `<span style="font-size:11.5px;color:var(--text-muted)">0 cached tools — click Discover</span>`
+                      : `<span style="font-size:11.5px;color:var(--text-muted)">No tools discovered yet</span>`
                   }
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:6px">
-                  <button type="button" class="btn-secondary" style="height:30px;font-size:12px" data-discover-mcp="${escapeHtml(s.id)}">Discover Tools</button>
+                  <button type="button" class="btn-secondary" style="height:30px;font-size:12px" data-discover-mcp="${escapeHtml(s.id)}">Refresh tools</button>
                   <button type="button" class="btn-secondary" style="height:30px;font-size:12px" data-edit-mcp="${escapeHtml(s.id)}">Edit</button>
                   <button type="button" class="btn-danger" style="height:30px;font-size:12px" data-del-mcp="${escapeHtml(s.id)}">Delete</button>
                 </div>
@@ -1065,19 +1069,19 @@
           </div>
         </div>
 
-        <div class="card-section">
-          <h3>Live MCP Tool Test Runner</h3>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <details class="card-section mcp-advanced">
+          <summary>Test an MCP tool</summary>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
             <select id="mcp-test-server-select" class="field-input">
               <option value="">Select server…</option>
               ${state.mcpServers.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("")}
             </select>
-            <input id="mcp-test-tool-input" class="field-input" placeholder="Tool name (click a ⚡ chip above)">
+            <input id="mcp-test-tool-input" class="field-input" placeholder="Tool name (click a tool above)">
           </div>
           <textarea id="mcp-test-args-input" class="mono-textarea" style="min-height:64px">{}</textarea>
-          <button type="button" id="mcp-run-test-btn" class="btn-secondary">Execute MCP Tool</button>
+          <button type="button" id="mcp-run-test-btn" class="btn-secondary">Execute MCP tool</button>
           <div id="mcp-test-output" class="test-output-box" hidden></div>
-        </div>
+        </details>
       </div>`;
   }
 
@@ -1653,7 +1657,7 @@
             id: state.editingMcpId || undefined,
             name: document.getElementById("mcp-name-input").value.trim(),
             url: document.getElementById("mcp-url-input").value.trim(),
-            transport: document.getElementById("mcp-transport-select").value,
+            transport: "auto",
             headers: collectKvHeaders(document.getElementById("mcp-headers-list")),
             enabled: true,
             discover: true,
