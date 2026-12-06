@@ -1137,7 +1137,7 @@ try {{
         provider = str(payload.get("provider") or "").strip().lower()
         preset = PROVIDER_MCP_PRESETS.get(provider)
         if not preset:
-            self.send_json(400, {"error": "Choose Vercel, Cloudflare, Render, or Hugging Face."})
+            self.send_json(400, {"error": "Choose Vercel, Render, or Hugging Face."})
             return
 
         env_name = preset["env"]
