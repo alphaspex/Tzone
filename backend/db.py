@@ -100,6 +100,14 @@ SCHEMA_STATEMENTS = [
       created_at TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS idx_media_assets_conv ON media_assets(conversation_id, created_at DESC)",
+    """CREATE TABLE IF NOT EXISTS github_oauth_states (
+      state TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      code_verifier TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_github_oauth_states_expiry ON github_oauth_states(expires_at)",
 ]
 
 
@@ -666,7 +674,30 @@ class TzoneDatabase:
         if not row:
             return False
         self.query("DELETE FROM mcp_servers WHERE id = ?", [server_id])
+        self.query("DELETE FROM github_oauth_states WHERE server_id = ?", [server_id])
         return True
+
+    def create_github_oauth_state(
+        self, state: str, server_id: str, code_verifier: str, expires_at: str
+    ) -> None:
+        now = utc_now_iso()
+        self.query("DELETE FROM github_oauth_states WHERE expires_at <= ?", [now])
+        self.query(
+            """INSERT INTO github_oauth_states (state, server_id, code_verifier, expires_at, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            [state, server_id, code_verifier, expires_at, now],
+        )
+
+    def consume_github_oauth_state(self, state: str) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        row = self.query_one(
+            """SELECT state, server_id, code_verifier, expires_at
+               FROM github_oauth_states WHERE state = ? AND expires_at > ?""",
+            [state, now],
+        )
+        if row:
+            self.query("DELETE FROM github_oauth_states WHERE state = ?", [state])
+        return row
 
     # ------------------------------------------------------------------
     # Custom HTTP / Webhook Tools
@@ -907,6 +938,11 @@ class TzoneDatabase:
             "detected_transport": row.get("detected_transport"),
             "protocol_version": row.get("protocol_version"),
             "headers": raw_headers if include_raw_secrets else mask_headers(raw_headers),
+            "authorization_configured": any(
+                str(k).lower() == "authorization" and str(v).lower().startswith("bearer ")
+                for k, v in raw_headers.items()
+            ),
+            "github_oauth_supported": (row.get("url") or "").rstrip("/").lower() == "https://api.githubcopilot.com/mcp",
             "enabled": bool(int(row.get("enabled") or 0)),
             "tools": _safe_json_loads(row.get("tools_cache_json"), []),
             "last_status": row.get("last_status") or "unknown",
