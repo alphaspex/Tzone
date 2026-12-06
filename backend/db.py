@@ -55,21 +55,6 @@ SCHEMA_STATEMENTS = [
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )""",
-    """CREATE TABLE IF NOT EXISTS custom_tools (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL UNIQUE,
-      description TEXT NOT NULL DEFAULT '',
-      method TEXT NOT NULL DEFAULT 'POST',
-      url_template TEXT NOT NULL,
-      headers_json TEXT NOT NULL DEFAULT '{}',
-      body_template TEXT NOT NULL DEFAULT '',
-      parameters_schema_json TEXT NOT NULL DEFAULT '{"type":"object","properties":{},"required":[]}',
-      response_extract_path TEXT NOT NULL DEFAULT '',
-      timeout_seconds INTEGER NOT NULL DEFAULT 30,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    )""",
     """CREATE TABLE IF NOT EXISTS media_assets (
       id TEXT PRIMARY KEY,
       conversation_id TEXT,
@@ -556,117 +541,6 @@ class TzoneDatabase:
         return row
 
     # ------------------------------------------------------------------
-    # Custom HTTP / Webhook Tools
-    # ------------------------------------------------------------------
-    def list_custom_tools(self, *, include_raw_secrets: bool = False) -> list[dict[str, Any]]:
-        rows = self.query("SELECT * FROM custom_tools ORDER BY created_at ASC")
-        return [self._format_custom_tool(r, include_raw_secrets=include_raw_secrets) for r in rows]
-
-    def get_custom_tool(self, tool_id: str, *, include_raw_secrets: bool = False) -> dict[str, Any] | None:
-        row = self.query_one("SELECT * FROM custom_tools WHERE id = ?", [tool_id])
-        return self._format_custom_tool(row, include_raw_secrets=include_raw_secrets) if row else None
-
-    def get_custom_tool_by_name(self, name: str, *, include_raw_secrets: bool = False) -> dict[str, Any] | None:
-        row = self.query_one("SELECT * FROM custom_tools WHERE name = ?", [name])
-        return self._format_custom_tool(row, include_raw_secrets=include_raw_secrets) if row else None
-
-    def upsert_custom_tool(
-        self,
-        *,
-        name: str,
-        description: str,
-        method: str,
-        url_template: str,
-        headers: dict[str, Any] | None = None,
-        body_template: str = "",
-        parameters_schema: dict[str, Any] | None = None,
-        response_extract_path: str = "",
-        timeout_seconds: int = 30,
-        enabled: bool = True,
-        tool_id: str | None = None,
-    ) -> dict[str, Any]:
-        clean_name = (name or "").strip()
-        upper_method = (method or "POST").strip().upper()
-        if upper_method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
-            raise ValueError(f"Unsupported HTTP method '{upper_method}'.")
-        schema = parameters_schema if isinstance(parameters_schema, dict) else {"type": "object", "properties": {}, "required": []}
-        if schema.get("type") != "object":
-            schema = {"type": "object", "properties": schema.get("properties", {}), "required": schema.get("required", [])}
-        if not isinstance(schema.get("properties"), dict):
-            schema["properties"] = {}
-
-        timeout_clamped = max(1, min(int(timeout_seconds or 30), 120))
-        existing = (
-            self.query_one("SELECT * FROM custom_tools WHERE id = ?", [tool_id])
-            if tool_id
-            else self.query_one("SELECT * FROM custom_tools WHERE name = ?", [clean_name])
-        )
-        now = utc_now_iso()
-        if existing:
-            tid = existing["id"]
-            stored_headers = _safe_json_loads(existing.get("headers_json"), {})
-            merged_headers = merge_masked_headers(stored_headers, headers)
-            self.query(
-                """UPDATE custom_tools
-                   SET name = ?, description = ?, method = ?, url_template = ?,
-                       headers_json = ?, body_template = ?, parameters_schema_json = ?,
-                       response_extract_path = ?, timeout_seconds = ?, enabled = ?, updated_at = ?
-                   WHERE id = ?""",
-                [
-                    clean_name,
-                    (description or "").strip()[:1000],
-                    upper_method,
-                    url_template.strip(),
-                    json.dumps(merged_headers, ensure_ascii=False),
-                    body_template or "",
-                    json.dumps(schema, ensure_ascii=False),
-                    (response_extract_path or "").strip()[:240],
-                    timeout_clamped,
-                    1 if enabled else 0,
-                    now,
-                    tid,
-                ],
-            )
-            return self.get_custom_tool(tid, include_raw_secrets=False) or {}
-
-        tid = tool_id or new_id("ctool")
-        clean_headers = {
-            str(k).strip(): str(v)
-            for k, v in (headers or {}).items()
-            if str(k).strip() and v is not None
-        }
-        self.query(
-            """INSERT INTO custom_tools (
-                 id, name, description, method, url_template, headers_json,
-                 body_template, parameters_schema_json, response_extract_path,
-                 timeout_seconds, enabled, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            [
-                tid,
-                clean_name,
-                (description or "").strip()[:1000],
-                upper_method,
-                url_template.strip(),
-                json.dumps(clean_headers, ensure_ascii=False),
-                body_template or "",
-                json.dumps(schema, ensure_ascii=False),
-                (response_extract_path or "").strip()[:240],
-                timeout_clamped,
-                1 if enabled else 0,
-                now,
-                now,
-            ],
-        )
-        return self.get_custom_tool(tid, include_raw_secrets=False) or {}
-
-    def delete_custom_tool(self, tool_id: str) -> bool:
-        row = self.query_one("SELECT id FROM custom_tools WHERE id = ?", [tool_id])
-        if not row:
-            return False
-        self.query("DELETE FROM custom_tools WHERE id = ?", [tool_id])
-        return True
-
-    # ------------------------------------------------------------------
     # Media Assets
     # ------------------------------------------------------------------
     def create_media_asset(
@@ -804,28 +678,6 @@ class TzoneDatabase:
             "last_status": row.get("last_status") or "unknown",
             "last_error": row.get("last_error") or "",
             "last_checked_at": row.get("last_checked_at"),
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
-        }
-
-    @staticmethod
-    def _format_custom_tool(row: dict[str, Any], *, include_raw_secrets: bool) -> dict[str, Any]:
-        raw_headers = _safe_json_loads(row.get("headers_json"), {})
-        return {
-            "id": row["id"],
-            "name": row["name"],
-            "description": row.get("description") or "",
-            "method": row.get("method") or "POST",
-            "url_template": row.get("url_template") or "",
-            "headers": raw_headers if include_raw_secrets else mask_headers(raw_headers),
-            "body_template": row.get("body_template") or "",
-            "parameters_schema": _safe_json_loads(
-                row.get("parameters_schema_json"),
-                {"type": "object", "properties": {}, "required": []},
-            ),
-            "response_extract_path": row.get("response_extract_path") or "",
-            "timeout_seconds": int(row.get("timeout_seconds") or 30),
-            "enabled": bool(int(row.get("enabled") or 0)),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
