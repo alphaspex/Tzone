@@ -2,7 +2,7 @@
 
 Designed for Render Free Docker (`tzone-web`, 512MB RAM):
 - Multi-threaded `ThreadingHTTPServer` (`daemon_threads = True`, `TCP_NODELAY` SSE)
-- Cloudflare D1 (`tzone-db`) via REST API or Worker Gateway + `/tmp/tzone.db` SQLite fallback
+- SQLite-only database on Render's ephemeral filesystem (`/tmp/loopiter.sqlite3`)
 - Strict zero-native-reasoning Nemotron 3.5 Super VL 120B + Nano Omni 30B (`inspect_media`)
 - `fast` (2-call), `thinking` (4-stage + max 1 REVISE), and `ultra` (placeholder) modes
 - Remote MCP client (Streamable HTTP 2025-03-26+ & SSE 2024-11-05) + Custom HTTP Webhook tools
@@ -72,12 +72,6 @@ PROVIDER_MCP_PRESETS = {
         "url": "https://mcp.vercel.com",
         "env": "VERCEL_MCP_TOKEN",
         "note": "Vercel MCP primarily uses OAuth; bearer-token access depends on your Vercel MCP account/client permissions.",
-    },
-    "cloudflare": {
-        "name": "Cloudflare",
-        "url": "https://mcp.cloudflare.com/mcp",
-        "env": "CLOUDFLARE_MCP_TOKEN",
-        "note": "Use a Cloudflare API token with only the permissions required by the tools you want to use.",
     },
     "render": {
         "name": "Render",
