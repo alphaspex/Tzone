@@ -5,7 +5,7 @@ Designed for Render Free Docker (`tzone-web`, 512MB RAM):
 - SQLite-only database on Render's ephemeral filesystem (`/tmp/loopiter.sqlite3`)
 - Strict zero-native-reasoning Nemotron 3.5 Super VL 120B + Nano Omni 30B (`inspect_media`)
 - `fast` (2-call), `thinking` (4-stage + max 1 REVISE), and `ultra` (placeholder) modes
-- Remote MCP client (Streamable HTTP 2025-03-26+ & SSE 2024-11-05) + Custom HTTP Webhook tools
+- Remote MCP client (Streamable HTTP 2025-03-26+ & SSE 2024-11-05)
 - Hugging Face Storage Bucket + `hf-mount` media storage with streaming upload/download
 """
 from __future__ import annotations
@@ -31,7 +31,6 @@ from urllib.parse import parse_qs, unquote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from agent_engine import REASONING_MODES, AgentEngine
-from custom_tools import execute_custom_http_tool, validate_custom_tool_definition
 from db import TzoneDatabase
 from mcp_client import MCPClientError, RemoteMCPClient, parse_mcp_servers_import
 from media_store import DEFAULT_MAX_MEDIA_BYTES, MediaStore
@@ -521,11 +520,6 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"mcp_servers": servers})
             return
 
-        if path == "/api/custom-tools":
-            tools = self.db.list_custom_tools(include_raw_secrets=False)
-            self.send_json(200, {"custom_tools": tools})
-            return
-
         self.send_json(404, {"error": "Not found"})
 
     def do_POST(self) -> None:
@@ -621,29 +615,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._handle_test_mcp_tool(parts[3], payload)
                 return
 
-        if path == "/api/custom-tools":
-            payload = self.read_payload()
-            if payload is None:
-                return
-            self._handle_upsert_custom_tool(payload)
-            return
-
-        if path == "/api/custom-tools/preview-test":
-            payload = self.read_payload()
-            if payload is None:
-                return
-            self._handle_preview_test_custom_tool(payload)
-            return
-
-        if path.startswith("/api/custom-tools/") and path.endswith("/test"):
-            parts = path.split("/")
-            if len(parts) == 5:
-                payload = self.read_payload()
-                if payload is None:
-                    return
-                self._handle_test_saved_custom_tool(parts[3], payload)
-                return
-
         self.send_json(404, {"error": "Not found"})
 
     def do_PATCH(self) -> None:
@@ -710,28 +681,6 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_upsert_mcp_server(merged_payload)
             return
 
-        if path.startswith("/api/custom-tools/"):
-            tool_id = path.split("/", 3)[3]
-            existing = self.db.get_custom_tool(tool_id, include_raw_secrets=True)
-            if not existing:
-                self.send_json(404, {"error": "Custom tool not found."})
-                return
-            merged_payload = {
-                "id": tool_id,
-                "name": payload.get("name", existing["name"]),
-                "description": payload.get("description", existing["description"]),
-                "method": payload.get("method", existing["method"]),
-                "url_template": payload.get("url_template", existing["url_template"]),
-                "headers": payload.get("headers", existing["headers"]),
-                "body_template": payload.get("body_template", existing["body_template"]),
-                "parameters_schema": payload.get("parameters_schema", existing["parameters_schema"]),
-                "response_extract_path": payload.get("response_extract_path", existing["response_extract_path"]),
-                "timeout_seconds": payload.get("timeout_seconds", existing["timeout_seconds"]),
-                "enabled": payload.get("enabled", existing["enabled"]),
-            }
-            self._handle_upsert_custom_tool(merged_payload)
-            return
-
         self.send_json(404, {"error": "Not found"})
 
     def do_DELETE(self) -> None:
@@ -753,14 +702,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"deleted": True, "id": server_id})
             else:
                 self.send_json(404, {"error": "MCP server not found."})
-            return
-
-        if path.startswith("/api/custom-tools/"):
-            tool_id = path.split("/", 3)[3]
-            if self.db.delete_custom_tool(tool_id):
-                self.send_json(200, {"deleted": True, "id": tool_id})
-            else:
-                self.send_json(404, {"error": "Custom tool not found."})
             return
 
         self.send_json(404, {"error": "Not found"})
@@ -1377,87 +1318,6 @@ try {{
             self.send_json(200, {"result": res})
         except (MCPClientError, SSRFBlockedError, ValueError) as exc:
             self.send_json(502, {"error": str(exc)})
-
-    def _handle_upsert_custom_tool(self, payload: dict[str, Any]) -> None:
-        try:
-            schema = payload.get("parameters_schema")
-            if isinstance(schema, str) and schema.strip():
-                schema = json.loads(schema)
-            if schema is None:
-                schema = {"type": "object", "properties": {}, "required": []}
-
-            validate_custom_tool_definition(
-                name=str(payload.get("name") or ""),
-                method=str(payload.get("method") or "POST"),
-                url_template=str(payload.get("url_template") or ""),
-                parameters_schema=schema,
-                _allow_loopback_test=self.allow_loopback_test,
-            )
-            saved = self.db.upsert_custom_tool(
-                tool_id=str(payload["id"]) if payload.get("id") else None,
-                name=str(payload.get("name") or "").strip(),
-                description=str(payload.get("description") or ""),
-                method=str(payload.get("method") or "POST"),
-                url_template=str(payload.get("url_template") or ""),
-                headers=payload.get("headers") if isinstance(payload.get("headers"), dict) else None,
-                body_template=str(payload.get("body_template") or ""),
-                parameters_schema=schema,
-                response_extract_path=str(payload.get("response_extract_path") or ""),
-                timeout_seconds=int(payload.get("timeout_seconds") or 30),
-                enabled=bool(payload.get("enabled", True)),
-            )
-            self.send_json(200, {"custom_tool": saved})
-        except (SSRFBlockedError, ValueError, json.JSONDecodeError) as exc:
-            self.send_json(400, {"error": str(exc)})
-
-    def _handle_test_saved_custom_tool(self, tool_id: str, payload: dict[str, Any]) -> None:
-        raw_tool = self.db.get_custom_tool(tool_id, include_raw_secrets=True)
-        if not raw_tool:
-            self.send_json(404, {"error": "Custom tool not found."})
-            return
-        args = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
-        try:
-            res = execute_custom_http_tool(
-                raw_tool,
-                args,
-                media_store=self.media_store,
-                _allow_loopback_test=self.allow_loopback_test,
-            )
-            res["media_assets"] = [_decorate_media_asset(m) for m in (res.get("media_assets") or [])]
-            self.send_json(200, {"result": res})
-        except (SSRFBlockedError, ValueError) as exc:
-            self.send_json(400, {"error": str(exc)})
-
-    def _handle_preview_test_custom_tool(self, payload: dict[str, Any]) -> None:
-        tool_def = payload.get("tool") if isinstance(payload.get("tool"), dict) else payload
-        args = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
-        try:
-            validate_custom_tool_definition(
-                name=str(tool_def.get("name") or "preview_tool"),
-                method=str(tool_def.get("method") or "GET"),
-                url_template=str(tool_def.get("url_template") or ""),
-                parameters_schema=tool_def.get("parameters_schema") or {"type": "object", "properties": {}},
-                _allow_loopback_test=self.allow_loopback_test,
-            )
-            # If editing an existing tool and headers contain mask tokens, merge stored secrets
-            headers = tool_def.get("headers") if isinstance(tool_def.get("headers"), dict) else {}
-            if tool_def.get("id"):
-                existing = self.db.get_custom_tool(str(tool_def["id"]), include_raw_secrets=True)
-                if existing:
-                    from security import merge_masked_headers
-
-                    headers = merge_masked_headers(existing.get("headers"), headers)
-            exec_spec = {**tool_def, "headers": headers}
-            res = execute_custom_http_tool(
-                exec_spec,
-                args,
-                media_store=self.media_store,
-                _allow_loopback_test=self.allow_loopback_test,
-            )
-            res["media_assets"] = [_decorate_media_asset(m) for m in (res.get("media_assets") or [])]
-            self.send_json(200, {"result": res})
-        except (SSRFBlockedError, ValueError) as exc:
-            self.send_json(400, {"error": str(exc)})
 
     # ------------------------------------------------------------------
     # Chat Handlers (Live SSE Stream & Sync Compatibility)
