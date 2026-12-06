@@ -35,7 +35,9 @@ Tzone is an ultra-lightweight, password-protected multimodal MCP agent designed 
 | `CF_D1_DATABASE_ID` | Pre-set in `render.yaml` | D1 `tzone-db` UUID (`60c0bc69-d31c-43c6-9b36-4b2616a21281`) |
 | `CF_D1_GATEWAY_URL` | Pre-set in `render.yaml` | Worker Gateway (`https://tzone-d1-gateway.alphaspex.workers.dev`) |
 | `CF_D1_GATEWAY_TOKEN` | Required for gateway mode | Shared Bearer token for the authenticated D1 Worker Gateway |
-| `SQLITE_DB_PATH` | Optional | Local SQLite fallback path (defaults to `/tmp/tzone.db`) |\n| `CF_D1_AUTO_FALLBACK` | Optional | Set to `0` in production to prevent silent split-brain fallback to ephemeral SQLite |\n| `HF_BUCKET_AUTO_CREATE` | Optional | Set to `0` when using an already-provisioned bucket |
+| `SQLITE_DB_PATH` | Optional | Local SQLite fallback path (defaults to `/tmp/tzone.db`) |
+| `CF_D1_AUTO_FALLBACK` | Optional | Set to `0` in production to prevent silent split-brain fallback to ephemeral SQLite |
+| `HF_BUCKET_AUTO_CREATE` | Optional | Set to `0` when using an already-provisioned bucket |
 | `HF_TOKEN` | Required for bucket storage | Hugging Face token with write access to the configured private bucket |
 | `HF_BUCKET_ID` | Required for bucket storage | Existing Hugging Face bucket `<owner>/<bucket>` |
 | `HF_BUCKET_MOUNT_DIR` | Optional | Local mount path when running `hf-mount` |
