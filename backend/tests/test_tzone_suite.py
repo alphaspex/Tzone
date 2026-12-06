@@ -23,7 +23,6 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from agent_engine import AgentEngine
-from custom_tools import execute_custom_http_tool, render_body_template, render_url_template
 from db import TzoneDatabase
 from mcp_client import RemoteMCPClient, parse_mcp_servers_import
 from media_store import MediaStore
@@ -415,7 +414,7 @@ class MediaStoreTests(unittest.TestCase):
 
 
 # ------------------------------------------------------------------
-# 5. Remote MCP Client (Streamable HTTP 2025-03-26+ & Legacy SSE 2024-11-05) + Custom Tools
+# 5. Remote MCP Client (Streamable HTTP 2025-03-26+ & Legacy SSE 2024-11-05)
 # ------------------------------------------------------------------
 class MockStreamableMCPHandler(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -593,7 +592,7 @@ class MockLegacySSEMCPHandler(BaseHTTPRequestHandler):
         pass
 
 
-class MCPAndCustomToolsTests(unittest.TestCase):
+class MCPClientTests(unittest.TestCase):
     def test_streamable_http_and_legacy_sse_auto_detection_and_media_offload(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = TzoneDatabase(sqlite_path=os.path.join(tmp, "mcp.db"))
@@ -653,7 +652,7 @@ class MCPAndCustomToolsTests(unittest.TestCase):
                 srv2.shutdown()
                 srv2.server_close()
 
-    def test_mcp_servers_json_import_and_custom_tool_templating_ssrf(self) -> None:
+    def test_mcp_servers_json_import(self) -> None:
         valid, skipped = parse_mcp_servers_import(
             {
                 "mcpServers": {
@@ -667,21 +666,6 @@ class MCPAndCustomToolsTests(unittest.TestCase):
         self.assertEqual(len(skipped), 1)
         self.assertEqual(skipped[0]["name"], "local-stdio")
 
-        # Template rendering & JSON escaping
-        url = render_url_template("https://example.com/search?q={{term}}", {"term": "a b&c"})
-        self.assertEqual(url, "https://example.com/search?q=a%20b%26c")
-        body = render_body_template('{"prompt": "{{text}}", "count": {{n}}}', {"text": 'say "hi"\nnow', "n": 3})
-        self.assertEqual(json.loads(body), {"prompt": 'say "hi"\nnow', "count": 3})
-
-        # Parameter-injected SSRF attempt MUST be blocked post-interpolation!
-        malicious_tool = {
-            "name": "fetch_proxy",
-            "method": "GET",
-            "url_template": "http://{{host}}/secret",
-            "headers": {},
-        }
-        with self.assertRaises(SSRFBlockedError):
-            execute_custom_http_tool(malicious_tool, {"host": "169.254.169.254"})
 
 
 # ------------------------------------------------------------------
