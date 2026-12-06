@@ -5,7 +5,7 @@ Loopiter is an ultra-lightweight, password-protected multimodal MCP agent design
 ## Architecture Highlights
 
 1. **SQLite Database**
-   - `backend/db.py` stores conversations, messages, MCP servers, custom tools, and media metadata in SQLite. The deployed service uses the ephemeral `/tmp/loopiter.sqlite3` path, so data may be lost when the service restarts or redeploys.
+   - `backend/db.py` stores conversations, messages, MCP servers, and media metadata in SQLite. The deployed service uses the ephemeral `/tmp/loopiter.sqlite3` path, so data may be lost when the service restarts or redeploys.
 
 2. **NVIDIA Nemotron Models with Strict Zero Native Reasoning**
    - **Main Agent (`nvidia/nemotron-3.5-super-vl-120b-a12b`)**: Always enforces `reasoning_effort="none"` and `chat_template_kwargs={"enable_thinking": False}`, `tool_choice="auto"` (stripping invented arguments on zero-property tools), up to `131072` `max_tokens`, 100+ TPS unbuffered SSE streaming, and a thread-safe **30 RPM sliding-window pacer** with automatic HTTP `429` (`Retry-After` + backoff) retry.
@@ -16,9 +16,8 @@ Loopiter is an ultra-lightweight, password-protected multimodal MCP agent design
    - `thinking`: 4-stage chain (`Stage 1: Planner` → `Stage 2: Executor` tool/media loop → `Stage 3: Critic/Verifier` with max 1 `REVISE` pass → `Stage 4: Final Synthesizer`).
    - `ultra`: Deep multi-stage pipeline using the full Thinking workflow with a larger synthesis budget and stricter low-temperature final synthesis. All three modes require `NVIDIA_API_KEY`.
 
-4. **Pure-Python Remote MCP Client & Custom HTTP/Webhook Tools**
+4. **Pure-Python Remote MCP Client**
    - Supports **Streamable HTTP (`2025-03-26+`)** and **Legacy HTTP+SSE (`2024-11-05`)** with automatic protocol detection, `mcpServers` JSON import, and live tool discovery/testing (no heavy `stdio` Node/uv runtimes).
-   - Visual + JSON Schema **Custom HTTP/Webhook Tool Builder** supporting `{{param}}` templates in URLs, headers, and bodies, outbound **SSRF protection** (DNS + IP validation + redirect verification), and **secret header masking** (`••••••••`).
 
 5. **Memory-Safe Media Persistence (Hugging Face Storage Buckets + `hf-mount`)**
    - Streams uploaded and MCP-returned media to `hf://buckets/<owner>/<bucket>/media/...` via `huggingface_hub` Storage Bucket API (`create_bucket`, `batch_bucket_files`, `download_bucket_files`) or `HF_BUCKET_MOUNT_DIR` (`hf-mount`), loading bytes **on demand only** inside `inspect_media` and releasing buffers immediately.
