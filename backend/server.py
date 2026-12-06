@@ -504,23 +504,6 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"conversations": convs})
             return
 
-        if path.startswith("/api/messages/"):
-            message_id = unquote(path.split("/", 3)[3])
-            content = payload.get("content")
-            if not isinstance(content, str):
-                self.send_json(400, {"error": "Message content must be text."})
-                return
-            try:
-                conv = self.db.edit_user_message_and_truncate(message_id, content)
-            except ValueError as exc:
-                self.send_json(400, {"error": str(exc)})
-                return
-            if not conv:
-                self.send_json(404, {"error": "Message not found."})
-                return
-            self.send_json(200, {"conversation": _decorate_conversation(conv)})
-            return
-
         if path.startswith("/api/conversations/"):
             conv_id = path.split("/", 3)[3]
             conv = self.db.get_conversation(conv_id)
@@ -681,6 +664,23 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path.rstrip("/")
         payload = self.read_payload()
         if payload is None:
+            return
+
+        if path.startswith("/api/messages/"):
+            message_id = unquote(path.split("/", 3)[3])
+            content = payload.get("content")
+            if not isinstance(content, str):
+                self.send_json(400, {"error": "Message content must be text."})
+                return
+            try:
+                conv = self.db.edit_user_message_and_truncate(message_id, content)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            if not conv:
+                self.send_json(404, {"error": "Message not found."})
+                return
+            self.send_json(200, {"conversation": _decorate_conversation(conv)})
             return
 
         if path.startswith("/api/conversations/"):
