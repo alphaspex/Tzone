@@ -24,7 +24,6 @@ import re
 import time
 from typing import Any, Callable, Iterator
 
-from custom_tools import execute_custom_http_tool
 from db import TzoneDatabase, new_id
 from mcp_client import RemoteMCPClient, build_llm_mcp_tool_name
 from media_store import INSPECT_MEDIA_TOOL_SPEC, MediaStore
@@ -49,7 +48,7 @@ BASE_AGENT_IDENTITY = (
 
 
 class ToolRegistry:
-    """Builds OpenAI-compatible tool definitions and dispatches `inspect_media`, MCP, and Custom HTTP tools."""
+    """Builds OpenAI-compatible tool definitions and dispatches `inspect_media` and MCP tools."""
 
     def __init__(
         self,
@@ -64,14 +63,12 @@ class ToolRegistry:
         self.mcp_client = mcp_client
         self._allow_loopback_test = _allow_loopback_test
         self._mcp_dispatch_map: dict[str, tuple[dict[str, Any], str]] = {}
-        self._custom_dispatch_map: dict[str, dict[str, Any]] = {}
         self.llm_tools: list[dict[str, Any]] = []
         self._refresh()
 
     def _refresh(self) -> None:
         tools: list[dict[str, Any]] = [INSPECT_MEDIA_TOOL_SPEC]
         self._mcp_dispatch_map.clear()
-        self._custom_dispatch_map.clear()
 
         # 1. Remote MCP servers
         for srv in self.db.list_mcp_servers(include_raw_secrets=True):
@@ -130,30 +127,6 @@ class ToolRegistry:
                 )
                 self._mcp_dispatch_map[llm_name] = (srv, orig_name)
 
-        # 2. Custom HTTP / Webhook tools
-        for ctool in self.db.list_custom_tools(include_raw_secrets=True):
-            if not ctool.get("enabled"):
-                continue
-            cname = str(ctool.get("name") or "").strip()
-            if not cname or cname == "inspect_media" or cname in self._mcp_dispatch_map:
-                continue
-            schema = ctool.get("parameters_schema")
-            if not isinstance(schema, dict):
-                schema = {"type": "object", "properties": {}}
-            if "properties" not in schema or not isinstance(schema.get("properties"), dict):
-                schema = {**schema, "type": "object", "properties": {}}
-            tools.append(
-                {
-                    "type": "function",
-                    "function": {
-                        "name": cname,
-                        "description": (ctool.get("description") or f"Custom HTTP {ctool.get('method')} webhook tool")[:1024],
-                        "parameters": schema,
-                    },
-                }
-            )
-            self._custom_dispatch_map[cname] = ctool
-
         self.llm_tools = tools
 
     def describe_tool(self, llm_tool_name: str) -> tuple[str, str]:
@@ -163,8 +136,6 @@ class ToolRegistry:
         if llm_tool_name in self._mcp_dispatch_map:
             srv, orig = self._mcp_dispatch_map[llm_tool_name]
             return f"{srv['name']} / {orig}", "mcp"
-        if llm_tool_name in self._custom_dispatch_map:
-            return llm_tool_name, "custom"
         return llm_tool_name, "unknown"
 
     def execute(
@@ -219,26 +190,6 @@ class ToolRegistry:
                 return {
                     "ok": bool(res.get("ok")),
                     "source": "mcp",
-                    "arguments": args,
-                    "duration_ms": res.get("duration_ms", 0.0),
-                    "output": str(res.get("output") or ""),
-                    "preview": str(res.get("output") or "")[:500],
-                    "media_id": (res.get("media_assets") or [{}])[0].get("id") if res.get("media_assets") else None,
-                    "created_media": res.get("media_assets") or [],
-                }
-
-            if llm_tool_name in self._custom_dispatch_map:
-                ctool = self._custom_dispatch_map[llm_tool_name]
-                res = execute_custom_http_tool(
-                    ctool,
-                    args,
-                    media_store=self.media_store,
-                    conversation_id=conversation_id,
-                    _allow_loopback_test=self._allow_loopback_test,
-                )
-                return {
-                    "ok": bool(res.get("ok")),
-                    "source": "custom",
                     "arguments": args,
                     "duration_ms": res.get("duration_ms", 0.0),
                     "output": str(res.get("output") or ""),
@@ -548,7 +499,7 @@ class AgentEngine:
                 "Do NOT write the final user-facing answer yet. Instead:\n"
                 "1. Write a concise **Tactical Plan** (2–4 short bullet points covering user intent, "
                 "key facts/constraints, and response structure).\n"
-                "2. If any attached media (`media_...` or URL) needs perception or any MCP / Custom HTTP "
+                "2. If any attached media (`media_...` or URL) needs perception or any MCP "
                 "tool is needed, emit the appropriate `tool_calls` right now (`inspect_media` for images, "
                 "wav/mp3 audio, or mp4 video; external tools for live data/actions)."
             ),
@@ -795,7 +746,7 @@ class AgentEngine:
                 "content": (
                     f"[ULTRA MODE — STAGE 2/4: EXTENDED EXECUTOR]\nPlanner Blueprint:\n{plan_text}\n\n"
                     "Execute the plan step-by-step. Invoke `inspect_media` for any attached or discovered "
-                    "media and call any needed MCP or Custom HTTP tools. Once all evidence is gathered, "
+                    "media and call any needed MCP tools. Once all evidence is gathered, "
                     "write comprehensive **Executor Findings & Draft Solution**."
                 ),
             },
