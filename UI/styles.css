@@ -1195,7 +1195,7 @@ button:disabled {
 }
 
 
-/* Tzone chat layout — compact, conversation-first, and touch-friendly */
+/* Loopiter chat layout — compact, conversation-first, and touch-friendly */
 .workspace {
   grid-template-columns: 260px minmax(0, 1fr);
 }
