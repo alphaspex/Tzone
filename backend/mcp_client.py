@@ -1,22 +1,14 @@
-"""Pure-Python Remote MCP Client (Streamable HTTP `2025-03-26+` & Legacy HTTP+SSE `2024-11-05`).
+"""Pure-Python Remote MCP client (Streamable HTTP and legacy HTTP+SSE).
 
-Ultra-lightweight design for 512MB Render Free Docker:
-- Zero stdio subprocess runtimes (no npx/uvx/node overhead).
-- Supports Streamable HTTP (`2025-03-26`, `2025-11-25`, `2026-07-28`) with both `application/json`
-  and `text/event-stream` POST responses and optional `Mcp-Session-Id` tracking.
-- Supports Legacy HTTP+SSE (`2024-11-05`) with `GET` SSE stream, `event: endpoint` discovery,
-  and JSON-RPC `POST` correlation.
-- Auto-detects transport (`auto` tries Streamable HTTP first, then seamlessly falls back to SSE).
-- Enforces outbound SSRF protection on every initial URL, redirect, and SSE-advertised endpoint.
-- Automatically offloads any binary image/audio/video returned by MCP tools to `MediaStore`
-  so large base64 blobs never bloat container RAM or LLM context.
+- Streamable HTTP with JSON or server-sent-event POST responses and session tracking.
+- Legacy HTTP+SSE with endpoint discovery and JSON-RPC request correlation.
+- Automatic transport negotiation and SSRF protection on URLs and redirects.
+- MCP tool discovery and invocation without stdio subprocess runtimes.
 """
 from __future__ import annotations
 
 import json
-import os
 import queue
-import re
 import threading
 import time
 import uuid
@@ -29,14 +21,6 @@ from security import SSRFBlockedError, open_safe_url, validate_outbound_url
 
 LATEST_STREAMABLE_PROTOCOL = "2025-03-26"
 LEGACY_SSE_PROTOCOL = "2024-11-05"
-
-
-_MCP_ENV_TOKEN_ALLOWLIST = {
-    "VERCEL_MCP_TOKEN",
-    "RENDER_MCP_TOKEN",
-    "HF_MCP_TOKEN",
-}
-_MCP_ENV_TOKEN_RE = re.compile(r"\$\{TZONE_ENV:([A-Z0-9_]+)\}")
 
 
 def _resolve_mcp_headers(headers: dict[str, Any]) -> dict[str, str]:
@@ -276,7 +260,7 @@ class _StreamableHTTPSession:
             {
                 "protocolVersion": LATEST_STREAMABLE_PROTOCOL,
                 "capabilities": {},
-                "clientInfo": {"name": "tzone-agent", "version": "2.0.0"},
+                "clientInfo": {"name": "tzone-mcp-client", "version": "2.0.0"},
             },
         )
         negotiated = init_res.get("protocolVersion")

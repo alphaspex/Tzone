@@ -357,11 +357,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 def emit_delta(delta: str):
                     event = json.dumps({"type":"delta","content":delta}, ensure_ascii=False)
-                    self.wfile.write(("data: "+event+"\\n\\n").encode("utf-8")); self.wfile.flush()
+                    self.wfile.write(("data: "+event+"\n\n").encode("utf-8")); self.wfile.flush()
                 normalized = consume_nemotron_stream(result, tools=params.get("tools"), on_content_delta=emit_delta)
                 final = json.dumps({"type":"done","result":{**normalized,"model":model}}, ensure_ascii=False)
-                self.wfile.write(("data: "+final+"\\n\\n").encode("utf-8"))
-                self.wfile.write(b"data: [DONE]\\n\\n"); self.wfile.flush()
+                self.wfile.write(("data: "+final+"\n\n").encode("utf-8"))
+                self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
             else:
                 normalized = consume_nemotron_stream(result, tools=params.get("tools"))
                 normalized["model"] = model

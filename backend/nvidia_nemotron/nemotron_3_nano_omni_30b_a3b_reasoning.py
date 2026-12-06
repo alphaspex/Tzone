@@ -33,7 +33,7 @@ MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
 #
 # chat_template_kwargs (enforced {"enable_thinking": False} ALWAYS)
 #   Disables internal chain-of-thought reasoning so Nano Omni acts purely as
-#   Tzone's fast on-demand multimodal perception model inside `inspect_media`.
+#   Tzone's fast on-demand multimodal perception model as a standalone multimodal model callable.
 
 ALLOWED_PARAMETERS = {
     "max_tokens",

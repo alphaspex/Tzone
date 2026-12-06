@@ -4,62 +4,33 @@ These model-specific methods call NVIDIA NIM's OpenAI-compatible chat-completion
 
 https://integrate.api.nvidia.com/v1/chat/completions
 
-## Setup
+Set NVIDIA_API_KEY in the backend environment. Never expose it in browser code or commit it to Git.
 
-Set NVIDIA_API_KEY in the Tzone backend environment (Render: the tzone-web service's environment variables). Do not place this key in browser code or commit it to Git.
-
-The client uses Python's standard library; no extra package installation is needed.
-
-## Import and call
+Use the model-specific functions directly:
 
     from nvidia_nemotron import (
         call_nemotron_35_super_vl_120b_a12b,
         call_nemotron_3_nano_omni_30b_a3b_reasoning,
     )
 
-    # Super VL: custom sampling and output budget (up to 131072 tokens; zero native reasoning enforced).
     result = call_nemotron_35_super_vl_120b_a12b(
-        messages=[{"role": "user", "content": "Explain this architecture."}],
-        temperature=0.6,
-        max_tokens=16384,
-        reasoning_effort="none",
-        chat_template_kwargs={"enable_thinking": False},
+        messages=[{"role": "user", "content": "Explain this."}],
+        max_tokens=2048,
         stream=False,
     )
 
-    # Nano Omni: on-demand multimodal perception inside inspect_media (zero native reasoning enforced).
     result = call_nemotron_3_nano_omni_30b_a3b_reasoning(
-        messages=[{"role": "user", "content": "Summarize this audio."}],
-        reasoning_budget=-1,
-        chat_template_kwargs={"enable_thinking": False},
-        max_tokens=8192,
+        messages=[{"role": "user", "content": "Describe this media."}],
         stream=False,
     )
 
-## Method names
+Both wrappers fix the model ID and enforce native-reasoning settings. They use Python's standard library and share a thread-safe 30 RPM sliding-window rate limiter with automatic retry for transient rate limits and server errors.
 
-- call_nemotron_35_super_vl_120b_a12b(messages, **params)
-- call_nemotron_3_nano_omni_30b_a3b_reasoning(messages, **params)
+By default, the models stream SSE event objects. Use stream=False for a single JSON response. The direct HTTP API exposes POST /api/models/call and accepts model, messages, and optional model-specific parameters.
 
-Each method fixes the exact model ID and strictly locks native reasoning OFF (`reasoning_effort="none"` + `enable_thinking=False` on Super VL 120B; `reasoning_budget=-1` + `enable_thinking=False` on Nano Omni 30B). Shared calls pass through a 30 RPM sliding-window pacer (`GLOBAL_NIM_PACER`) with automatic HTTP 429 retry.
+The adjacent model modules document the supported request parameters and constraints.
 
-api_key, timeout, pacer, max_retries, on_pace_wait, and on_retry are wrapper controls, not NVIDIA JSON body fields. The API key defaults to NVIDIA_API_KEY; timeout defaults to 300 seconds.
-
-## Streaming
-
-NVIDIA documents stream=true as the default for both models. With the default, the method returns an iterator of decoded server-sent-event objects. Set stream=False for a single JSON dictionary response.
-
-    for event in call_nemotron_35_super_vl_120b_a12b(
-        messages=[{"role": "user", "content": "Hello"}],
-        stream=True,
-    ):
-        print(event)
-
-## Request schemas
-
-The adjacent model modules document every body parameter, nested message fields, defaults, option values, and numeric bounds from NVIDIA's model-specific API references. The two models deliberately have different allow-lists: do not pass Super VL-only fields such as reasoning_effort or tools to Nano Omni.
-
-Official references:
+Official API references:
 
 - https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b/apireference
 - https://build.nvidia.com/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning/apireference
