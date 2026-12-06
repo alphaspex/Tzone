@@ -501,6 +501,7 @@
       if (conv.reasoning_mode) setMode(conv.reasoning_mode);
       renderConversationList();
       renderMessagesView();
+      document.getElementById("workspace")?.classList.remove("sidebar-open");
       document.getElementById("sidebar")?.classList.remove("open");
     } catch (err) {
       console.error("Failed to load conversation:", err);
