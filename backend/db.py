@@ -22,7 +22,7 @@ def _safe_json_loads(raw: Any, default: Any) -> Any:
 class TzoneDatabase:
     """Stores only MCP connection metadata and short-lived GitHub OAuth state."""
     def __init__(self, *, sqlite_path: str | None = None, **_ignored: Any) -> None:
-        self.sqlite_path = (sqlite_path or os.environ.get("SQLITE_DB_PATH") or DEFAULT_SQLITE_PATH).strip()
+        self.sqlite_path = (sqlite_path or DEFAULT_SQLITE_PATH).strip()
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
 
