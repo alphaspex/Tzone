@@ -33,7 +33,7 @@ button:disabled{opacity:.55;cursor:wait}.run{min-width:110px}
 <main>
 <header><div class="brand"><div class="mark">T</div><div><h1>Tzone Shell</h1><div class="sub">Short-lived Bash and Python sessions</div></div></div><div class="pill">Offline execution</div></header>
 <section>
-<div class="auth"><div><label for="password">Tzone access password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter ACCESS_PASSWORD"></div><div><label>&nbsp;</label><button id="clear" type="button">Clear password</button></div></div>
+<div class="auth"><div><label for="password">Access password (needed once per browser)</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter access password"></div><div><label>&nbsp;</label><button id="clear" type="button">Sign out</button></div></div>
 <div class="toolbar"><div class="controls">
 <div class="field"><label for="language">Language</label><select id="language"><option value="bash">Bash</option><option value="python">Python 3</option></select></div>
 <div class="field"><label for="timeout">Time limit</label><select id="timeout"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="10">10 seconds</option></select></div>
@@ -53,25 +53,46 @@ python --version</textarea>
   const $ = id => document.getElementById(id);
   const code = $("code"), language = $("language"), output = $("output");
   const status = $("status"), run = $("run"), meta = $("meta");
+  const TOKEN_KEY = "tzone_session_jwt";
+  let sessionToken = localStorage.getItem(TOKEN_KEY) || "";
   const samples = {
     bash: ['printf "Hello from Tzone"', 'python --version'].join(String.fromCharCode(10)),
     python: ['print("Hello from Tzone")', 'import platform', 'print(platform.python_version())'].join(String.fromCharCode(10))
   };
   language.addEventListener("change", () => { code.value = samples[language.value]; });
-  $("clear").addEventListener("click", () => { $("password").value = ""; $("password").focus(); });
+  $("clear").addEventListener("click", () => {
+    sessionToken = ""; localStorage.removeItem(TOKEN_KEY);
+    $("password").value = ""; $("password").focus();
+    status.textContent = "Signed out"; status.className = "";
+  });
   run.addEventListener("click", async () => {
     const password = $("password").value;
-    if (!password) { status.textContent = "Enter the access password"; status.className = "error"; return; }
+    if (!sessionToken && !password) { status.textContent = "Enter the access password to sign in"; status.className = "error"; return; }
     if (!code.value.trim()) { status.textContent = "Enter a script"; status.className = "error"; return; }
     run.disabled = true; status.className = ""; status.textContent = "Running…";
     output.textContent = ""; meta.textContent = "Executing in a restricted temporary workspace…";
     try {
+      if (!sessionToken) {
+        const loginResponse = await fetch(API + "/api/auth", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password })
+        });
+        const login = await loginResponse.json();
+        if (!loginResponse.ok || !login.token) throw new Error(login.error || "Sign-in failed");
+        sessionToken = login.token;
+        localStorage.setItem(TOKEN_KEY, sessionToken);
+        $("password").value = "";
+      }
       const response = await fetch(API + "/api/shell/execute", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Tzone-Password": password },
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionToken },
         body: JSON.stringify({ language: language.value, code: code.value, timeout: Number($("timeout").value) })
       });
       const result = await response.json();
+      if (response.status === 401) {
+        sessionToken = ""; localStorage.removeItem(TOKEN_KEY);
+        throw new Error("Session rejected. Enter your password and run again to sign in.");
+      }
       if (!response.ok) throw new Error(result.error || "Execution failed");
       const chunks = [];
       if (result.stdout) chunks.push(result.stdout);
@@ -85,7 +106,7 @@ python --version</textarea>
         " · temporary workspace removed";
     } catch (error) {
       status.textContent = "Error"; status.className = "error";
-      output.textContent = error.message; meta.textContent = "Check the password and backend availability.";
+      output.textContent = error.message; meta.textContent = "Check the password, session, and backend availability.";
     } finally { run.disabled = false; }
   });
 })();

@@ -1,6 +1,6 @@
 """Minimal API exposing direct NVIDIA Nemotron calls and full remote MCP connections."""
 from __future__ import annotations
-import base64, hashlib, html, json, os, re, secrets
+import base64, hashlib, hmac, html, json, os, re, secrets
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -24,6 +24,12 @@ if not ACCESS_PASSWORD:
     if os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"):
         raise RuntimeError("ACCESS_PASSWORD must be configured on Render.")
     ACCESS_PASSWORD = "okok"
+JWT_SECRET = os.environ.get("JWT_SECRET", "").strip()
+if not JWT_SECRET:
+    if os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"):
+        raise RuntimeError("JWT_SECRET must be configured on Render.")
+    JWT_SECRET = hashlib.sha256(("tzone-local-jwt:" + ACCESS_PASSWORD).encode("utf-8")).hexdigest()
+JWT_ISSUER = "tzone"
 MAX_JSON_BODY_BYTES = 4 * 1024 * 1024
 
 def _github_oauth_redirect_uri() -> str:
@@ -197,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin.strip().rstrip("/"))
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Tzone-Password")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Tzone-Password")
 
     def send_json(self, status: int, payload: Any):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -245,11 +251,51 @@ class Handler(BaseHTTPRequestHandler):
             supplied = payload["password"]
         return isinstance(supplied, str) and secrets.compare_digest(supplied, ACCESS_PASSWORD)
 
-    def require_auth(self, payload: dict[str, Any] | None = None) -> bool:
-        if not self.authorized(payload):
-            self.send_json(401, {"error": "Access denied. Enter the correct password."})
+    @staticmethod
+    def _b64url(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    def _issue_session_token(self) -> str:
+        # Intentionally no exp claim: this session remains valid until JWT_SECRET
+        # is rotated. The password is checked only at login, never in shell jobs.
+        header = {"alg": "HS256", "typ": "JWT"}
+        claims = {"iss": JWT_ISSUER, "sub": "tzone-user",
+                  "iat": int(datetime.now(timezone.utc).timestamp()),
+                  "jti": secrets.token_urlsafe(18)}
+        head = self._b64url(json.dumps(header, separators=(",", ":")).encode("utf-8"))
+        body = self._b64url(json.dumps(claims, separators=(",", ":")).encode("utf-8"))
+        signing_input = f"{head}.{body}".encode("ascii")
+        signature = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        return f"{head}.{body}.{self._b64url(signature)}"
+
+    def _valid_session_token(self) -> bool:
+        auth_header = self.headers.get("Authorization", "")
+        scheme, _, token = auth_header.partition(" ")
+        if scheme.lower() != "bearer" or not token:
             return False
-        return True
+        try:
+            head, body, signature = token.split(".")
+            signing_input = f"{head}.{body}".encode("ascii")
+            expected = self._b64url(hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest())
+            if not secrets.compare_digest(signature, expected):
+                return False
+            header = json.loads(base64.urlsafe_b64decode(head + "=" * (-len(head) % 4)))
+            claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+            return (isinstance(header, dict) and header.get("alg") == "HS256"
+                    and isinstance(claims, dict) and claims.get("iss") == JWT_ISSUER
+                    and claims.get("sub") == "tzone-user"
+                    and isinstance(claims.get("iat"), int)
+                    and isinstance(claims.get("jti"), str))
+        except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError):
+            return False
+
+    def require_auth(self, payload: dict[str, Any] | None = None) -> bool:
+        # Passwords are accepted only by /api/auth. Protected API calls require
+        # a signed session token; never send the password with every request.
+        if self._valid_session_token():
+            return True
+        self.send_json(401, {"error": "Session missing or invalid. Sign in with the access password."})
+        return False
 
     def _status_payload(self):
         return {
@@ -301,7 +347,9 @@ class Handler(BaseHTTPRequestHandler):
             payload = self.read_payload()
             if payload is None: return
             if self.authorized(payload):
-                self.send_json(200, {"authorized": True, "status": self._status_payload()})
+                self.send_json(200, {"authorized": True, "token": self._issue_session_token(),
+                                     "token_type": "Bearer", "expires_at": None,
+                                     "session": "unlimited", "status": self._status_payload()})
             else:
                 self.send_json(401, {"error": "Incorrect password."})
             return
