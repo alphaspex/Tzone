@@ -36,7 +36,7 @@ def _b64url(data: bytes) -> str:
 
 def _issue_ui_session() -> str:
     header = _b64url(json.dumps({"alg":"HS256","typ":"JWT"},separators=(",",":")).encode())
-    claims = _b64url(json.dumps({"iss":"tzone","sub":"ui-shell","iat":int(datetime.now(timezone.utc).timestamp()),"jti":secrets.token_urlsafe(18)},separators=(",",":")).encode())
+    claims = _b64url(json.dumps({"iss":"tzone","sub":"ui-shell","iat":int(datetime.now(timezone.utc).timestamp()),"exp":int((datetime.now(timezone.utc)+timedelta(days=30)).timestamp()),"jti":secrets.token_urlsafe(18)},separators=(",",":")).encode())
     signing = (header + "." + claims).encode("ascii")
     sig = _b64url(hmac.new(JWT_SECRET.encode(),signing,hashlib.sha256).digest())
     return header + "." + claims + "." + sig
@@ -49,7 +49,7 @@ def _valid_ui_session(token: str) -> bool:
         if not secrets.compare_digest(signature,expected): return False
         dec = lambda part: json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part)%4)))
         h, c = dec(header), dec(claims)
-        return h.get("alg") == "HS256" and c.get("iss") == "tzone" and c.get("sub") == "ui-shell" and isinstance(c.get("iat"),int)
+        return h.get("alg") == "HS256" and c.get("iss") == "tzone" and c.get("sub") == "ui-shell" and isinstance(c.get("iat"),int) and isinstance(c.get("exp"),int) and c["exp"] > int(datetime.now(timezone.utc).timestamp())
     except (ValueError,TypeError,AttributeError,json.JSONDecodeError,UnicodeDecodeError):
         return False
 
@@ -334,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
-                self.send_header("Set-Cookie", "tzone_session=" + token + "; Path=/; HttpOnly; Secure; SameSite=None")
+                self.send_header("Set-Cookie", "tzone_session=" + token + "; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=None")
                 self.send_cors_headers()
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
