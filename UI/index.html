@@ -115,7 +115,8 @@ btn.addEventListener('click', function () {
   fetch(LOGIN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: document.getElementById('password').value })
+    body: JSON.stringify({ password: document.getElementById('password').value }),
+    credentials: 'include'
   }).then(function (res) {
     if (res.status === 200) {
       document.getElementById('page-login').classList.remove('active');
@@ -130,6 +131,19 @@ btn.addEventListener('click', function () {
     btn.disabled = false;
   });
 });
+// Restore an existing 30-day login session when the page is reopened.
+window.addEventListener('load', function () {
+  fetch('https://tzone-web.onrender.com/api/session', { credentials: 'include' })
+    .then(function (res) { return res.ok ? res.json() : { authorized: false }; })
+    .then(function (data) {
+      if (data.authorized) {
+        document.getElementById('page-login').classList.remove('active');
+        document.getElementById('page-welcome').classList.add('active');
+        openShell();
+      }
+    }).catch(function () {});
+});
+
 // Change this to your server's shell address
 var SHELL_URL = "wss://tzone-web.onrender.com/shell";
 
