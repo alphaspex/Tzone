@@ -1,94 +1,202 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#10151d">
-<title>Tzone · Shell</title>
+<title>Login</title>
+<meta name="claude:search" content="A simple two-page demo. The first page is a login screen with a single password field and a Login button. The second page is a plain welcome screen. Looks like a minimal sign-in form.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#10151d;color:#edf2f7}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top left,#1c2b39 0,#10151d 48rem)}
-main{width:min(960px,calc(100% - 32px));margin:0 auto;padding:44px 0 64px}
-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}
-.brand{display:flex;align-items:center;gap:12px}.mark{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#a7f3d0;color:#09251d;font-weight:800}
-h1{font-size:21px;margin:0;letter-spacing:-.03em}.sub{color:#93a4b5;font-size:13px;margin-top:4px}
-.pill{border:1px solid #344454;color:#a9bac9;border-radius:999px;padding:7px 11px;font-size:12px}
-section{background:#151e29;border:1px solid #2a3948;border-radius:18px;padding:22px;box-shadow:0 18px 55px #0003}
-.auth{display:grid;grid-template-columns:1fr auto;gap:10px;margin-bottom:20px}
-label{display:block;font-size:12px;color:#a9bac9;margin-bottom:8px}
-input,select,textarea{width:100%;border:1px solid #344454;background:#0e151e;color:#edf2f7;border-radius:10px;padding:11px 12px;font:inherit;outline:none}
-input:focus,select:focus,textarea:focus{border-color:#6ee7b7;box-shadow:0 0 0 3px #6ee7b71c}
-.auth input{align-self:end}.toolbar{display:flex;justify-content:space-between;align-items:end;gap:14px;margin:18px 0 10px}
-.controls{display:flex;gap:10px}.field{min-width:132px}
-textarea{min-height:280px;resize:vertical;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4}
-button{border:0;border-radius:10px;background:#a7f3d0;color:#09251d;padding:11px 17px;font-weight:750;cursor:pointer}
-button:disabled{opacity:.55;cursor:wait}.run{min-width:110px}
-.output-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 9px}
-.output{min-height:130px;max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#090e14;border:1px solid #263442;border-radius:11px;padding:15px;color:#d6e2ec;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.hint,#status{font-size:12px;color:#91a3b5}#status.error{color:#fca5a5}.result-meta{color:#91a3b5;font-size:11px;margin-top:9px}
-@media(max-width:620px){main{padding-top:26px}section{padding:16px}.toolbar{align-items:stretch;flex-direction:column}.controls{width:100%}.field{flex:1;min-width:0}.run{width:100%}.auth{grid-template-columns:1fr}}
+:root {
+  --bg: #f5f5f4;
+  --card: #ffffff;
+  --text: #1c1917;
+  --muted: #78716c;
+  --line: #d6d3d1;
+  --accent: #1d4ed8;
+  --accent-text: #ffffff;
+  color-scheme: light;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1c1917; --card: #292524; --text: #f5f5f4; --muted: #a8a29e;
+    --line: #44403c; --accent: #60a5fa; --accent-text: #0c0a09;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1c1917; --card: #292524; --text: #f5f5f4; --muted: #a8a29e;
+  --line: #44403c; --accent: #60a5fa; --accent-text: #0c0a09;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: inherit; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+.page { display: none; width: 100%; max-width: 340px; background: var(--card);
+  border: 1px solid var(--line); border-radius: 12px; padding: 28px 24px; }
+.page.active { display: block; }
+h1 { font-size: 1.4rem; margin: 0 0 20px; }
+p { color: var(--muted); margin: 0; line-height: 1.5; }
+label { display: block; font-size: .9rem; margin-bottom: 6px; }
+input { width: 100%; padding: 12px; font-size: 1rem; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--bg); color: var(--text); margin-bottom: 16px; }
+button { width: 100%; padding: 12px; font-size: 1rem; font-weight: 600; border: 0;
+  border-radius: 8px; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+.error { color: #dc2626; font-size: .9rem; margin: -6px 0 12px; min-height: 1.2em; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .error { color: #f87171; } }
+button:disabled { opacity: .6; cursor: default; }
+.page.two { max-width: 720px; height: 100%; padding: 0; background: transparent; border: 0; }
+.page.two.active { display: flex; flex-direction: column; gap: 12px; }
+.shell { flex: 3 1 0; min-height: 0; overflow-y: auto; padding: 12px;
+  background: #ffffff; color: #000000; border: 1px solid #000000; border-radius: 4px;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; font-size: .95rem; }
+.msg { flex: 1 1 0; min-height: 0; position: relative; }
+.msg textarea { width: 100%; height: 100%; resize: none; overflow-y: auto;
+  padding: 14px 68px 14px 16px; border: 1px solid var(--line); border-radius: 20px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 1rem; }
+.msg button { position: absolute; right: 12px; bottom: 12px; width: 44px; height: 44px;
+  padding: 0; border-radius: 50%; background: #facc15; display: flex;
+  align-items: center; justify-content: center; }
+.msg button svg { width: 22px; height: 22px; fill: #000000; }
+.msg .error { position: absolute; left: 16px; bottom: 8px; margin: 0; }
+.shell #screen { white-space: pre-wrap; word-break: break-word; }
+.shell .line { display: flex; }
+.shell #prompt { white-space: pre; }
+.shell input { flex: 1; min-width: 0; border: 0; background: transparent; color: #000000;
+  margin: 0; padding: 0; font: inherit; border-radius: 0; outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
-<main>
-<header><div class="brand"><div class="mark">T</div><div><h1>Tzone Shell</h1><div class="sub">Short-lived Bash and Python sessions</div></div></div><div class="pill">Offline execution</div></header>
-<section>
-<div class="auth"><div><label for="password">Tzone access password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter ACCESS_PASSWORD"></div><div><label>&nbsp;</label><button id="clear" type="button">Clear password</button></div></div>
-<div class="toolbar"><div class="controls">
-<div class="field"><label for="language">Language</label><select id="language"><option value="bash">Bash</option><option value="python">Python 3</option></select></div>
-<div class="field"><label for="timeout">Time limit</label><select id="timeout"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="10">10 seconds</option></select></div>
-</div><button class="run" id="run" type="button">▶ Run</button></div>
-<label for="code">Script</label>
-<textarea id="code" spellcheck="false">printf "Hello from Tzone"
-python --version</textarea>
-<div class="output-head"><label style="margin:0">Output</label><span id="status" role="status">Ready</span></div>
-<pre class="output" id="output">Your command output will appear here.</pre>
-<div class="result-meta" id="meta">Each run starts in a fresh temporary directory. Files in that directory are removed after execution.</div>
-<p class="hint">Limits: 32,000 characters · 10 seconds maximum · 256 MiB memory · no network access · 1 concurrent job.</p>
+
+<section id="page-login" class="page active">
+  <h1>Login</h1>
+  <label for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password">
+  <div id="error" class="error" role="alert"></div>
+  <button id="login-btn" type="button">Login</button>
 </section>
-</main>
+
+<section id="page-welcome" class="page two">
+  <div id="shell" class="shell">
+  <div id="screen"></div>
+  <div class="line">
+    <span id="prompt">$ </span>
+    <input id="cmd" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command">
+  </div>
+  </div>
+  <div class="msg">
+    <textarea id="msg-text" aria-label="Message"></textarea>
+    <div id="msg-error" class="error" role="alert"></div>
+    <button id="msg-send" type="button" aria-label="Send message">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+    </button>
+  </div>
+</section>
+
 <script>
-(() => {
-  const API = "https://tzone-web.onrender.com";
-  const $ = id => document.getElementById(id);
-  const code = $("code"), language = $("language"), output = $("output");
-  const status = $("status"), run = $("run"), meta = $("meta");
-  const samples = {
-    bash: ['printf "Hello from Tzone"', 'python --version'].join(String.fromCharCode(10)),
-    python: ['print("Hello from Tzone")', 'import platform', 'print(platform.python_version())'].join(String.fromCharCode(10))
-  };
-  language.addEventListener("change", () => { code.value = samples[language.value]; });
-  $("clear").addEventListener("click", () => { $("password").value = ""; $("password").focus(); });
-  run.addEventListener("click", async () => {
-    const password = $("password").value;
-    if (!password) { status.textContent = "Enter the access password"; status.className = "error"; return; }
-    if (!code.value.trim()) { status.textContent = "Enter a script"; status.className = "error"; return; }
-    run.disabled = true; status.className = ""; status.textContent = "Running…";
-    output.textContent = ""; meta.textContent = "Executing in a restricted temporary workspace…";
-    try {
-      const response = await fetch(API + "/api/shell/execute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Tzone-Password": password },
-        body: JSON.stringify({ language: language.value, code: code.value, timeout: Number($("timeout").value) })
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Execution failed");
-      const chunks = [];
-      if (result.stdout) chunks.push(result.stdout);
-      if (result.stderr) chunks.push("[stderr]" + String.fromCharCode(10) + result.stderr);
-      if (result.timed_out) chunks.push("[execution timed out]");
-      output.textContent = chunks.join(String.fromCharCode(10)) || "(no output)";
-      const success = result.exit_code === 0 && !result.timed_out;
-      status.textContent = success ? "Finished · exit 0" : "Finished · exit " + result.exit_code;
-      meta.textContent = result.duration_ms + " ms" +
-        (result.stdout_truncated || result.stderr_truncated ? " · output truncated" : "") +
-        " · temporary workspace removed";
-    } catch (error) {
-      status.textContent = "Error"; status.className = "error";
-      output.textContent = error.message; meta.textContent = "Check the password and backend availability.";
-    } finally { run.disabled = false; }
+// Change this to your server's login address
+var LOGIN_URL = "/api/login";
+
+var btn = document.getElementById('login-btn');
+var errorBox = document.getElementById('error');
+
+btn.addEventListener('click', function () {
+  errorBox.textContent = '';
+  btn.disabled = true;
+  fetch(LOGIN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: document.getElementById('password').value })
+  }).then(function (res) {
+    if (res.status === 200) {
+      document.getElementById('page-login').classList.remove('active');
+      document.getElementById('page-welcome').classList.add('active');
+      openShell();
+    } else {
+      errorBox.textContent = 'Wrong password';
+    }
+  }).catch(function () {
+    errorBox.textContent = "Can't reach server";
+  }).then(function () {
+    btn.disabled = false;
   });
-})();
+});
+// Change this to your server's shell address
+var SHELL_URL = "wss://your-server/shell";
+
+var socket = null;
+var screenEl = document.getElementById('screen');
+var promptEl = document.getElementById('prompt');
+var cmdEl = document.getElementById('cmd');
+var shellPage = document.getElementById('shell');
+
+// Text is printed at 20 characters per second (1 character every 50 ms)
+var queue = '';
+var timer = null;
+
+function tick() {
+  if (!queue) { clearInterval(timer); timer = null; return; }
+  screenEl.appendChild(document.createTextNode(queue.charAt(0)));
+  queue = queue.slice(1);
+  shellPage.scrollTop = shellPage.scrollHeight;
+}
+
+function addText(text) {
+  queue += text;
+  if (!timer) timer = setInterval(tick, 50);
+}
+
+function openShell() {
+  socket = new WebSocket(SHELL_URL);
+  socket.onmessage = function (event) {
+    var data;
+    try { data = JSON.parse(event.data); } catch (e) { return; }
+    if (data.output !== undefined) addText(data.output);
+    if (data.prompt !== undefined) promptEl.textContent = data.prompt;
+  };
+  socket.onopen = function () { cmdEl.focus(); };
+  socket.onclose = function () { addText('\nDisconnected\n'); };
+}
+
+cmdEl.addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+  if (!socket || socket.readyState !== 1) { addText("\nCan't reach server\n"); return; }
+  socket.send(JSON.stringify({ command: cmdEl.value }));
+  cmdEl.value = '';
+});
+shellPage.addEventListener('click', function () { cmdEl.focus(); });
+
+// Change this to your server's message address (send only, no reply is read)
+var MESSAGE_URL = "/api/message";
+
+var msgEl = document.getElementById('msg-text');
+var msgError = document.getElementById('msg-error');
+
+document.getElementById('msg-send').addEventListener('click', function () {
+  msgError.textContent = '';
+  fetch(MESSAGE_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: msgEl.value })
+  }).then(function (res) {
+    if (res.ok) { msgEl.value = ''; } else { msgError.textContent = 'Failed to send'; }
+  }).catch(function () {
+    msgError.textContent = 'Failed to send';
+  });
+});
+
+document.getElementById('password').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') document.getElementById('login-btn').click();
+});
 </script>
 </body>
 </html>
