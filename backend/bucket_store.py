@@ -50,7 +50,7 @@ def read_database() -> bytes:
 
 
 def _validate_sqlite(path: Path) -> None:
-    if path.stat().st_size < 16 or path.read_bytes()[:16] != b"SQLite format 3\\x00":
+    if path.stat().st_size < 16 or path.read_bytes()[:16] != b"SQLite format 3\x00":
         raise ValueError("Uploaded content is not a SQLite database.")
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
