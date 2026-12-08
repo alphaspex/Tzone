@@ -1,20 +1,5 @@
 services:
   - type: web
-    name: tzone-web
-    runtime: docker
-    plan: free
-    region: oregon
-    branch: main
-    rootDir: backend
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
-    healthCheckPath: /api/health
-    autoDeployTrigger: commit
-    envVars:
-      - key: GITHUB_OAUTH_REDIRECT_URI
-        value: https://tzone-web.onrender.com/api/oauth/github/callback
-
-  - type: web
     name: tzone-ui
     runtime: static
     branch: main

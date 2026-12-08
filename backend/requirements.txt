@@ -1,2 +1,0 @@
-# No third-party runtime dependencies.
-huggingface_hub>=2.6.0,<3.0
