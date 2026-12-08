@@ -86,13 +86,13 @@ def install(server_module) -> None:
                 if not isinstance(command, str) or not command.strip(): continue
                 result = self.svc["shell_runner"].execute(language="bash", code=command, timeout=10)
                 output = result.get("stdout", "") + result.get("stderr", "")
-                if result.get("timed_out"): output += "\\n[command timed out]"
-                if result.get("exit_code") not in (0, None): output += "\\n[exit code " + str(result["exit_code"]) + "]"
+                if result.get("timed_out"): output += "\n[command timed out]"
+                if result.get("exit_code") not in (0, None): output += "\n[exit code " + str(result["exit_code"]) + "]"
                 _send_frame(self, json.dumps({"output": output, "prompt": "$ "}).encode("utf-8"))
             except ShellBusyError as exc:
-                _send_frame(self, json.dumps({"output": str(exc) + "\\n"}).encode())
+                _send_frame(self, json.dumps({"output": str(exc) + "\n"}).encode())
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-                _send_frame(self, json.dumps({"output": "Invalid command message: " + str(exc) + "\\n"}).encode())
+                _send_frame(self, json.dumps({"output": "Invalid command message: " + str(exc) + "\n"}).encode())
             except (BrokenPipeError, ConnectionResetError, OSError):
                 break
     server_module.Handler.do_GET = do_get
