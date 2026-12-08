@@ -29,7 +29,7 @@ class ShellRunner:
         runner_uid: int | None = None,
         runner_gid: int | None = None,
         workspace_root: str = "/tmp/tzone-shell",
-        max_concurrent: int = 2,
+        max_concurrent: int = 1,
     ) -> None:
         self.runner_uid = int(os.environ.get("TZONE_SHELL_UID", "10001")) if runner_uid is None else int(runner_uid)
         self.runner_gid = int(os.environ.get("TZONE_SHELL_GID", "10001")) if runner_gid is None else int(runner_gid)
