@@ -17,9 +17,12 @@ RUN apt-get update \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin tzone-runner \
     && groupadd --system --gid 10002 tzone-colab \
     && useradd --system --uid 10002 --gid 10002 --home-dir /var/lib/tzone-colab --no-create-home --shell /usr/sbin/nologin tzone-colab \
-    && mkdir -p /var/lib/tzone-colab /tmp/tzone-colab \
+    && groupadd --system --gid 10003 tzone-github \
+    && useradd --system --uid 10003 --gid 10003 --home-dir /var/lib/tzone-github --no-create-home --shell /usr/sbin/nologin tzone-github \
+    && mkdir -p /var/lib/tzone-colab /tmp/tzone-colab /var/lib/tzone-github \
     && chown -R 10002:10002 /var/lib/tzone-colab /tmp/tzone-colab \
-    && chmod 0700 /var/lib/tzone-colab /tmp/tzone-colab
+    && chown -R 10003:10003 /var/lib/tzone-github \
+    && chmod 0700 /var/lib/tzone-colab /tmp/tzone-colab /var/lib/tzone-github
 
 COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt google-colab-cli keyrings.alt
