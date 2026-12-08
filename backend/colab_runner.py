@@ -143,9 +143,9 @@ class ColabRunner:
         )
 
     def start_login(self) -> tuple[subprocess.Popen | None, str]:
-        """Start the official remote OAuth flow and return after its paste-code prompt."""
+        """Start the CLI credential check, which triggers OAuth without allocating compute."""
         process = self._popen(
-            [self.binary, "sessions"],
+            [self.binary, "whoami"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )
