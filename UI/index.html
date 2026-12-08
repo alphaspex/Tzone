@@ -54,8 +54,8 @@ python --version</textarea>
   const code = $("code"), language = $("language"), output = $("output");
   const status = $("status"), run = $("run"), meta = $("meta");
   const samples = {
-    bash: 'printf "Hello from Tzone\\\\n"\\npython --version',
-    python: 'print("Hello from Tzone")\\nimport platform\\nprint(platform.python_version())'
+    bash: ['printf "Hello from Tzone"', 'python --version'].join(String.fromCharCode(10)),
+    python: ['print("Hello from Tzone")', 'import platform', 'print(platform.python_version())'].join(String.fromCharCode(10))
   };
   language.addEventListener("change", () => { code.value = samples[language.value]; });
   $("clear").addEventListener("click", () => { $("password").value = ""; $("password").focus(); });
