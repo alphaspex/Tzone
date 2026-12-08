@@ -39,9 +39,9 @@ Send JSON to POST /api/shell/execute:
 
 Use `"language": "bash"` for Bash. The timeout is 1–10 seconds and code is limited to 32,000 characters. Responses include stdout, stderr, exit_code, duration_ms, and timeout/output-truncation flags.
 
-Execution is deliberately ephemeral: each request gets a fresh temporary working directory that is deleted after execution. Jobs run as the dedicated unprivileged `tzone-runner` user, with a 256 MiB address-space limit, CPU/file/process/file-descriptor limits, a 1 MiB per-file write limit, a 64 KiB response-output cap, a two-job concurrency limit, and a seccomp filter that denies network and privileged syscalls. The child receives a small environment allowlist; NVIDIA, GitHub OAuth, and MCP credentials are not passed to it. The backend's SQLite database files are restricted to owner-only permissions.
+Execution is deliberately ephemeral: each request gets a fresh temporary working directory that is deleted after execution. Jobs run as the dedicated unprivileged `tzone-runner` user, with a 256 MiB address-space limit, CPU/file/process/file-descriptor limits, a 1 MiB per-file write limit, a 64 KiB response-output cap, a one-job concurrency limit, and a seccomp filter that denies network and privileged syscalls. The child receives a small environment allowlist; NVIDIA, GitHub OAuth, and MCP credentials are not passed to it. The backend's SQLite database files are restricted to owner-only permissions.
 
-This is intended for short offline scripts, not a persistent interactive terminal, package installation, or workloads requiring network access. The backend container still hosts the API; for stronger isolation against hostile code, use a separate microVM sandbox service.
+This is intended for short offline scripts from trusted, authenticated operators, not a persistent interactive terminal, package installation, network-dependent work, or arbitrary untrusted multi-tenant code. It is process isolation inside the backend container, not a separate VM boundary. Use a dedicated microVM sandbox service before exposing execution to untrusted users.
 
 ## Environment variables
 
