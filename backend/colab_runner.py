@@ -112,7 +112,7 @@ class ColabRunner:
         )
         try:
             completed = subprocess.run(
-                [sys.executable, "-I", "-c", seed_code, str(self.token_path)],
+                [sys.executable, "-s", "-c", seed_code, str(self.token_path)],
                 cwd=self.home,
                 env=self._child_env(),
                 stdin=subprocess.DEVNULL,
@@ -190,7 +190,21 @@ class ColabRunner:
             except subprocess.TimeoutExpired:
                 self._terminate(process)
                 return "Google sign-in timed out. Run colab login again."
-            return (tail or b"").decode("utf-8", errors="replace")
+            output = (tail or b"").decode("utf-8", errors="replace")
+            if process.returncode == 0:
+                token_json = self.export_token()
+                try:
+                    parsed = json.loads(token_json)
+                    if not isinstance(parsed, dict) or not parsed.get("refresh_token"):
+                        raise ValueError("missing refresh_token")
+                except (json.JSONDecodeError, ValueError):
+                    return output + "\nCould not export the saved token. Run colab token export."
+                output += (
+                    "\n\nCopy this JSON into the Render environment variable "
+                    "COLAB_TOKEN_JSON, then save and deploy:\n"
+                    + token_json
+                )
+            return output
         except (BrokenPipeError, OSError, ValueError) as exc:
             self._terminate(process)
             return f"Google sign-in failed: {exc}"
@@ -237,7 +251,7 @@ if not isinstance(value, dict) or not value.get("refresh_token"):
 print(json.dumps(value, indent=2))
 """
         completed = subprocess.run(
-            [sys.executable, "-I", "-c", script],
+            [sys.executable, "-s", "-c", script],
             cwd=self.home,
             env=self._child_env(),
             stdin=subprocess.DEVNULL,
