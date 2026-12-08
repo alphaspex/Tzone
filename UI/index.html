@@ -75,9 +75,9 @@ python --version</textarea>
       if (!response.ok) throw new Error(result.error || "Execution failed");
       const chunks = [];
       if (result.stdout) chunks.push(result.stdout);
-      if (result.stderr) chunks.push("[stderr]\\n" + result.stderr);
+      if (result.stderr) chunks.push("[stderr]" + String.fromCharCode(10) + result.stderr);
       if (result.timed_out) chunks.push("[execution timed out]");
-      output.textContent = chunks.join("\\n") || "(no output)";
+      output.textContent = chunks.join(String.fromCharCode(10)) || "(no output)";
       const success = result.exit_code === 0 && !result.timed_out;
       status.textContent = success ? "Finished · exit 0" : "Finished · exit " + result.exit_code;
       meta.textContent = result.duration_ms + " ms" +
