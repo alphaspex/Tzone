@@ -164,6 +164,8 @@ class GitHubRunner:
         if any("\x00" in arg for arg in argv):
             return "GitHub CLI command contains an invalid null character."
         subcommand = next((arg for arg in argv[1:] if not arg.startswith("-")), "")
+        if argv[1] in {"--help", "--version"}:
+            subcommand = argv[1]
         if subcommand not in ALLOWED_COMMANDS and subcommand not in {"--help", "--version"}:
             return f"Unsupported GitHub CLI command: {subcommand or '(missing)'}."
         if argv[1:3] == ["auth", "token"] or "--show-token" in argv:
