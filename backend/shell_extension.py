@@ -13,6 +13,7 @@ import struct
 from urllib.parse import urlparse
 
 from colab_runner import ColabRunner
+from github_runner import GitHubRunner
 from shell_runner import ShellBusyError, ShellRunner
 
 
@@ -64,6 +65,7 @@ def install(server_module) -> None:
         services = original_create_services(*args, **kwargs)
         services["shell_runner"] = ShellRunner(max_concurrent=2)
         services["colab_runner"] = ColabRunner()
+        services["github_runner"] = GitHubRunner()
         return services
 
     server_module.create_app_services = create_app_services
@@ -102,6 +104,7 @@ def install(server_module) -> None:
 
         pending_login = None
         colab_runner = self.svc["colab_runner"]
+        github_runner = self.svc["github_runner"]
         try:
             while True:
                 try:
@@ -137,6 +140,11 @@ def install(server_module) -> None:
                         continue
                     if clean_command == "colab" or clean_command.startswith("colab "):
                         output = colab_runner.execute(clean_command)
+                        _send_frame(self, json.dumps({"output": output, "prompt": "$ "}).encode("utf-8"))
+                        continue
+
+                    if clean_command == "gh" or clean_command.startswith("gh "):
+                        output = github_runner.execute(clean_command)
                         _send_frame(self, json.dumps({"output": output, "prompt": "$ "}).encode("utf-8"))
                         continue
 
