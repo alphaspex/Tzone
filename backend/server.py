@@ -309,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/session":
             cookie = self.headers.get("Cookie", "")
-            match = re.search(r"(?:^|;\\s*)tzone_session=([^;]+)", cookie)
+            match = re.search(r"(?:^|;\s*)tzone_session=([^;]+)", cookie)
             authorized = bool(match and _valid_ui_session(match.group(1)))
             self.send_json(200, {"authorized": authorized})
             return
