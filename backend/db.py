@@ -47,6 +47,13 @@ class TzoneDatabase:
                 conn.execute("PRAGMA busy_timeout=5000")
                 self._conn = conn
                 self._create_schema(conn)
+                # MCP/GitHub tokens are stored in SQLite; keep DB and WAL files private
+                # from the separate unprivileged shell execution identity.
+                for suffix in ("", "-wal", "-shm"):
+                    try:
+                        os.chmod(self.sqlite_path + suffix, 0o600)
+                    except FileNotFoundError:
+                        pass
             return self._conn
 
     @staticmethod
