@@ -1,12 +1,94 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Loopiter</title>
-  <style>
-    html, body { min-height: 100%; margin: 0; background: #fff; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10151d">
+<title>Tzone · Shell</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#10151d;color:#edf2f7}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top left,#1c2b39 0,#10151d 48rem)}
+main{width:min(960px,calc(100% - 32px));margin:0 auto;padding:44px 0 64px}
+header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}
+.brand{display:flex;align-items:center;gap:12px}.mark{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#a7f3d0;color:#09251d;font-weight:800}
+h1{font-size:21px;margin:0;letter-spacing:-.03em}.sub{color:#93a4b5;font-size:13px;margin-top:4px}
+.pill{border:1px solid #344454;color:#a9bac9;border-radius:999px;padding:7px 11px;font-size:12px}
+section{background:#151e29;border:1px solid #2a3948;border-radius:18px;padding:22px;box-shadow:0 18px 55px #0003}
+.auth{display:grid;grid-template-columns:1fr auto;gap:10px;margin-bottom:20px}
+label{display:block;font-size:12px;color:#a9bac9;margin-bottom:8px}
+input,select,textarea{width:100%;border:1px solid #344454;background:#0e151e;color:#edf2f7;border-radius:10px;padding:11px 12px;font:inherit;outline:none}
+input:focus,select:focus,textarea:focus{border-color:#6ee7b7;box-shadow:0 0 0 3px #6ee7b71c}
+.auth input{align-self:end}.toolbar{display:flex;justify-content:space-between;align-items:end;gap:14px;margin:18px 0 10px}
+.controls{display:flex;gap:10px}.field{min-width:132px}
+textarea{min-height:280px;resize:vertical;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4}
+button{border:0;border-radius:10px;background:#a7f3d0;color:#09251d;padding:11px 17px;font-weight:750;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}.run{min-width:110px}
+.output-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 9px}
+.output{min-height:130px;max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#090e14;border:1px solid #263442;border-radius:11px;padding:15px;color:#d6e2ec;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.hint,#status{font-size:12px;color:#91a3b5}#status.error{color:#fca5a5}.result-meta{color:#91a3b5;font-size:11px;margin-top:9px}
+@media(max-width:620px){main{padding-top:26px}section{padding:16px}.toolbar{align-items:stretch;flex-direction:column}.controls{width:100%}.field{flex:1;min-width:0}.run{width:100%}.auth{grid-template-columns:1fr}}
+</style>
 </head>
-<body></body>
+<body>
+<main>
+<header><div class="brand"><div class="mark">T</div><div><h1>Tzone Shell</h1><div class="sub">Short-lived Bash and Python sessions</div></div></div><div class="pill">Offline execution</div></header>
+<section>
+<div class="auth"><div><label for="password">Tzone access password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter ACCESS_PASSWORD"></div><div><label>&nbsp;</label><button id="clear" type="button">Clear password</button></div></div>
+<div class="toolbar"><div class="controls">
+<div class="field"><label for="language">Language</label><select id="language"><option value="bash">Bash</option><option value="python">Python 3</option></select></div>
+<div class="field"><label for="timeout">Time limit</label><select id="timeout"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="10">10 seconds</option></select></div>
+</div><button class="run" id="run" type="button">▶ Run</button></div>
+<label for="code">Script</label>
+<textarea id="code" spellcheck="false">printf "Hello from Tzone\\n"
+python --version</textarea>
+<div class="output-head"><label style="margin:0">Output</label><span id="status" role="status">Ready</span></div>
+<pre class="output" id="output">Your command output will appear here.</pre>
+<div class="result-meta" id="meta">Each run starts in a fresh temporary directory. Files in that directory are removed after execution.</div>
+<p class="hint">Limits: 32,000 characters · 10 seconds maximum · 256 MiB memory · no network access · 2 concurrent jobs.</p>
+</section>
+</main>
+<script>
+(() => {
+  const API = "https://tzone-web.onrender.com";
+  const $ = id => document.getElementById(id);
+  const code = $("code"), language = $("language"), output = $("output");
+  const status = $("status"), run = $("run"), meta = $("meta");
+  const samples = {
+    bash: 'printf "Hello from Tzone\\\\n"\\npython --version',
+    python: 'print("Hello from Tzone")\\nimport platform\\nprint(platform.python_version())'
+  };
+  language.addEventListener("change", () => { code.value = samples[language.value]; });
+  $("clear").addEventListener("click", () => { $("password").value = ""; $("password").focus(); });
+  run.addEventListener("click", async () => {
+    const password = $("password").value;
+    if (!password) { status.textContent = "Enter the access password"; status.className = "error"; return; }
+    if (!code.value.trim()) { status.textContent = "Enter a script"; status.className = "error"; return; }
+    run.disabled = true; status.className = ""; status.textContent = "Running…";
+    output.textContent = ""; meta.textContent = "Executing in a restricted temporary workspace…";
+    try {
+      const response = await fetch(API + "/api/shell/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Tzone-Password": password },
+        body: JSON.stringify({ language: language.value, code: code.value, timeout: Number($("timeout").value) })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Execution failed");
+      const chunks = [];
+      if (result.stdout) chunks.push(result.stdout);
+      if (result.stderr) chunks.push("[stderr]\\n" + result.stderr);
+      if (result.timed_out) chunks.push("[execution timed out]");
+      output.textContent = chunks.join("\\n") || "(no output)";
+      const success = result.exit_code === 0 && !result.timed_out;
+      status.textContent = success ? "Finished · exit 0" : "Finished · exit " + result.exit_code;
+      meta.textContent = result.duration_ms + " ms" +
+        (result.stdout_truncated || result.stderr_truncated ? " · output truncated" : "") +
+        " · temporary workspace removed";
+    } catch (error) {
+      status.textContent = "Error"; status.className = "error";
+      output.textContent = error.message; meta.textContent = "Check the password and backend availability.";
+    } finally { run.disabled = false; }
+  });
+})();
+</script>
+</body>
 </html>
