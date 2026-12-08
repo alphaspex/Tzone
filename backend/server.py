@@ -1,6 +1,6 @@
 """Minimal API exposing direct NVIDIA Nemotron calls and full remote MCP connections."""
 from __future__ import annotations
-import base64, hashlib, html, json, os, re, secrets
+import base64, hashlib, hmac, html, json, os, re, secrets
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
