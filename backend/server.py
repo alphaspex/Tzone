@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, unquote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from db import TzoneDatabase
+from bucket_store import BucketStoreError, read_database, write_database
 from mcp_client import MCPClientError, RemoteMCPClient, parse_mcp_servers_import
 from nvidia_nemotron import (
     GLOBAL_NIM_PACER, NANO_OMNI_MODEL, NVIDIAAPIError, SUPER_VL_MAX_TOKENS_LIMIT,
@@ -280,6 +281,77 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def require_ui_cookie(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin and not _is_allowed_origin(origin):
+            self.send_json(403, {"error": "Origin not allowed."})
+            return False
+        cookie = self.headers.get("Cookie", "")
+        token = next((part.strip().split("=", 1)[1] for part in cookie.split(";") if part.strip().startswith("tzone_session=")), "")
+        if not token or not _valid_ui_session(token):
+            self.send_json(401, {"error": "A valid Tzone login session is required."})
+            return False
+        return True
+
+    def _handle_db_download(self) -> None:
+        if not self.require_ui_cookie():
+            return
+        try:
+            data = read_database()
+        except FileNotFoundError:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_cors_headers()
+            self.end_headers()
+            return
+        except BucketStoreError as exc:
+            self.send_json(503, {"error": str(exc)})
+            return
+        except Exception:
+            self.send_json(502, {"error": "Could not load the Tzone database."})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.sqlite3")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("ETag", '"' + hashlib.sha256(data).hexdigest() + '"')
+        self.send_cors_headers()
+        self.end_headers()
+        self.wfile.write(data)
+        self.wfile.flush()
+
+    def _handle_db_upload(self) -> None:
+        if not self.require_ui_cookie():
+            return
+        if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/octet-stream":
+            self.send_json(415, {"error": "Content-Type must be application/octet-stream."})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_json(400, {"error": "Invalid Content-Length."})
+            return
+        if length < 16 or length > 32 * 1024 * 1024:
+            self.send_json(413, {"error": "Database must be between 16 bytes and 32 MB."})
+            return
+        data = self.rfile.read(length)
+        if len(data) != length:
+            self.send_json(400, {"error": "Incomplete database upload."})
+            return
+        try:
+            write_database(data)
+        except ValueError as exc:
+            self.send_json(400, {"error": str(exc)})
+            return
+        except BucketStoreError as exc:
+            self.send_json(503, {"error": str(exc)})
+            return
+        except Exception:
+            self.send_json(502, {"error": "Could not save the Tzone database."})
+            return
+        self.send_json(200, {"saved": True, "bytes": len(data)})
+
     def _status_payload(self):
         return {
             "status": "ok",
@@ -312,6 +384,9 @@ class Handler(BaseHTTPRequestHandler):
             match = re.search(r"(?:^|;\s*)tzone_session=([^;]+)", cookie)
             authorized = bool(match and _valid_ui_session(match.group(1)))
             self.send_json(200, {"authorized": authorized})
+            return
+        if path == "/api/db":
+            self._handle_db_download()
             return
         if not self.require_auth():
             return
@@ -417,7 +492,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.send_json(502, {"error": f"Model request failed: {exc}"})
 
-    def do_PUT(self): self._modify_mcp_server()
+    def do_PUT(self):
+        if urlparse(self.path).path.rstrip("/") == "/api/db":
+            self._handle_db_upload()
+        else:
+            self._modify_mcp_server()
     def do_PATCH(self): self._modify_mcp_server()
 
     def _modify_mcp_server(self):
