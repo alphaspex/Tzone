@@ -224,6 +224,7 @@ class Handler(BaseHTTPRequestHandler):
         if _is_allowed_origin(origin):
             self.send_header("Access-Control-Allow-Origin", origin.strip().rstrip("/"))
             self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Credentials", "true")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Tzone-Password")
 
