@@ -105,8 +105,6 @@ class ColabRunner:
         finally:
             os.close(fd)
 
-        # Seed the same keyring used by the CLI. Keep token.json as a fallback
-        # if the selected backend cannot be initialized for some reason.
         seed_code = (
             "import keyring,sys; "
             "raw=open(sys.argv[1],encoding='utf-8').read(); "
@@ -187,16 +185,13 @@ class ColabRunner:
         try:
             if process.stdin is None or process.poll() is not None:
                 return "The sign-in prompt is no longer active. Run colab login again."
-            process.stdin.write((code + "\n").encode("utf-8"))
-            process.stdin.flush()
-            process.stdin.close()
             try:
-                tail, _ = process.communicate(timeout=180)
+                tail, _ = process.communicate(input=(code + "\n").encode("utf-8"), timeout=180)
             except subprocess.TimeoutExpired:
                 self._terminate(process)
                 return "Google sign-in timed out. Run colab login again."
             return (tail or b"").decode("utf-8", errors="replace")
-        except (BrokenPipeError, OSError) as exc:
+        except (BrokenPipeError, OSError, ValueError) as exc:
             self._terminate(process)
             return f"Google sign-in failed: {exc}"
 
