@@ -104,7 +104,7 @@ button:disabled { opacity: .6; cursor: default; }
 
 <script>
 // Change this to your server's login address
-var LOGIN_URL = "/api/login";
+var LOGIN_URL = "https://tzone-web.onrender.com/api/login";
 
 var btn = document.getElementById('login-btn');
 var errorBox = document.getElementById('error');
@@ -131,7 +131,7 @@ btn.addEventListener('click', function () {
   });
 });
 // Change this to your server's shell address
-var SHELL_URL = "wss://your-server/shell";
+var SHELL_URL = "wss://tzone-web.onrender.com/shell";
 
 var socket = null;
 var screenEl = document.getElementById('screen');
