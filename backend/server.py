@@ -1,6 +1,6 @@
 """Minimal API exposing direct NVIDIA Nemotron calls and full remote MCP connections."""
 from __future__ import annotations
-import base64, hashlib, html, json, os, re, secrets
+import base64, hashlib, hmac, html, json, os, re, secrets
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -25,6 +25,34 @@ if not ACCESS_PASSWORD:
         raise RuntimeError("ACCESS_PASSWORD must be configured on Render.")
     ACCESS_PASSWORD = "okok"
 MAX_JSON_BODY_BYTES = 4 * 1024 * 1024
+JWT_SECRET = os.environ.get("JWT_SECRET", "").strip()
+if not JWT_SECRET:
+    if os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"):
+        raise RuntimeError("JWT_SECRET must be configured on Render.")
+    JWT_SECRET = hashlib.sha256(("tzone-local-jwt:" + ACCESS_PASSWORD).encode()).hexdigest()
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+def _issue_ui_session() -> str:
+    header = _b64url(json.dumps({"alg":"HS256","typ":"JWT"},separators=(",",":")).encode())
+    claims = _b64url(json.dumps({"iss":"tzone","sub":"ui-shell","iat":int(datetime.now(timezone.utc).timestamp()),"jti":secrets.token_urlsafe(18)},separators=(",",":")).encode())
+    signing = (header + "." + claims).encode("ascii")
+    sig = _b64url(hmac.new(JWT_SECRET.encode(),signing,hashlib.sha256).digest())
+    return header + "." + claims + "." + sig
+
+def _valid_ui_session(token: str) -> bool:
+    try:
+        header, claims, signature = token.split(".")
+        signing = (header + "." + claims).encode("ascii")
+        expected = _b64url(hmac.new(JWT_SECRET.encode(),signing,hashlib.sha256).digest())
+        if not secrets.compare_digest(signature,expected): return False
+        dec = lambda part: json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part)%4)))
+        h, c = dec(header), dec(claims)
+        return h.get("alg") == "HS256" and c.get("iss") == "tzone" and c.get("sub") == "ui-shell" and isinstance(c.get("iat"),int)
+    except (ValueError,TypeError,AttributeError,json.JSONDecodeError,UnicodeDecodeError):
+        return False
+
 
 def _github_oauth_redirect_uri() -> str:
     configured = os.environ.get("GITHUB_OAUTH_REDIRECT_URI", "").strip()
@@ -197,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin.strip().rstrip("/"))
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Tzone-Password")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Tzone-Password")
 
     def send_json(self, status: int, payload: Any):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -297,11 +325,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
-        if path == "/api/auth":
+        if path in {"/api/login", "/api/auth"}:
             payload = self.read_payload()
             if payload is None: return
             if self.authorized(payload):
-                self.send_json(200, {"authorized": True, "status": self._status_payload()})
+                token = _issue_ui_session()
+                body = json.dumps({"authorized": True, "status": self._status_payload()}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Set-Cookie", "tzone_session=" + token + "; Path=/; HttpOnly; Secure; SameSite=None")
+                self.send_cors_headers()
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
             else:
                 self.send_json(401, {"error": "Incorrect password."})
             return
