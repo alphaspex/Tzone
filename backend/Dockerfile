@@ -27,8 +27,8 @@ RUN apt-get update \
 COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt google-colab-cli keyrings.alt
 
-COPY security.py db.py mcp_client.py server.py shell_runner.py shell_launcher.py shell_extension.py shell_bootstrap.py colab_runner.py github_runner.py ./
+COPY security.py db.py bucket_store.py mcp_client.py server.py shell_runner.py shell_launcher.py shell_extension.py shell_bootstrap.py colab_runner.py github_runner.py ./
 COPY nvidia_nemotron ./nvidia_nemotron
-RUN python -m compileall -q . && python -c "import server, db, security, mcp_client, nvidia_nemotron, shell_runner, shell_launcher, shell_extension, colab_runner, github_runner; import shutil; assert shutil.which('colab'); assert shutil.which('gh')" && gh --version
+RUN python -m compileall -q . && python -c "import server, db, bucket_store, security, mcp_client, nvidia_nemotron, shell_runner, shell_launcher, shell_extension, colab_runner, github_runner; import shutil; assert shutil.which('colab'); assert shutil.which('gh')" && gh --version
 EXPOSE 10000
 CMD ["python", "shell_bootstrap.py"]
