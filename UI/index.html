@@ -98,7 +98,7 @@ button:disabled { opacity: .6; cursor: default; }
   </div>
   </div>
   <div class="msg">
-    <textarea id="msg-text" aria-label="Message"></textarea>
+    <textarea id="msg-text" aria-label="Message" enterkeyhint="enter"></textarea>
     <div id="msg-error" class="error" role="alert"></div>
     <button id="msg-send" type="button" aria-label="Send message">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
@@ -205,6 +205,10 @@ var MESSAGE_URL = "/api/message";
 
 var msgEl = document.getElementById('msg-text');
 var msgError = document.getElementById('msg-error');
+// Keep Enter as a normal newline in the message box; do not trigger other handlers.
+msgEl.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') e.stopPropagation();
+});
 
 document.getElementById('msg-send').addEventListener('click', function () {
   msgError.textContent = '';
