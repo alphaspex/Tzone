@@ -72,6 +72,9 @@ button:disabled { opacity: .6; cursor: default; }
 .shell #prompt { white-space: pre; }
 .shell input { flex: 1; min-width: 0; border: 0; background: transparent; color: #000000;
   margin: 0; padding: 0; font: inherit; border-radius: 0; outline: none; }
+.shell .line #cmd-send { flex: 0 0 34px; width: 34px; height: 30px; margin-left: 8px;
+  padding: 0; border: 0; border-radius: 4px; background: #16a34a; color: #ffffff;
+  font-size: 1.25rem; font-weight: 700; line-height: 1; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
@@ -91,6 +94,7 @@ button:disabled { opacity: .6; cursor: default; }
   <div class="line">
     <span id="prompt">$ </span>
     <input id="cmd" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command">
+    <button id="cmd-send" type="button" aria-label="Run command">↵</button>
   </div>
   </div>
   <div class="msg">
@@ -181,11 +185,18 @@ function openShell() {
   socket.onclose = function () { addText('\nDisconnected\n'); };
 }
 
-cmdEl.addEventListener('keydown', function (e) {
-  if (e.key !== 'Enter') return;
+function runCommand() {
+  if (!cmdEl.value.trim()) return;
   if (!socket || socket.readyState !== 1) { addText("\nCan't reach server\n"); return; }
   socket.send(JSON.stringify({ command: cmdEl.value }));
   cmdEl.value = '';
+}
+
+document.getElementById('cmd-send').addEventListener('click', runCommand);
+cmdEl.addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  runCommand();
 });
 shellPage.addEventListener('click', function () { cmdEl.focus(); });
 
