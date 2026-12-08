@@ -11,9 +11,9 @@ class SockFprog(ctypes.Structure):
 def _deny_network_and_privilege_syscalls() -> None:
     machine = platform.machine().lower()
     if machine in {"x86_64", "amd64"}:
-        blocked = [41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,288,425,426,427,101,155,165,166,272,308,298,321,250,310,311,304,175,176,246,169,323,112,109]
+        blocked = [41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,288,425,426,427,101,155,165,166,272,308,298,321,250,310,311,304,175,176,246,169,323,112,109,62,200,234,424]
     elif machine in {"aarch64", "arm64"}:
-        blocked = [198,203,202,206,207,211,212,210,200,201,204,205,199,208,209,242,425,426,427,117,41,40,39,97,268,241,280,219,270,271,265,105,106,104,142,282,157,154]
+        blocked = [198,203,202,206,207,211,212,210,200,201,204,205,199,208,209,242,425,426,427,117,41,40,39,97,268,241,280,219,270,271,265,105,106,104,142,282,157,154,129,130,131,424]
     else:
         raise RuntimeError("Embedded shell is supported only on Linux x86_64 and aarch64.")
     instructions = [SockFilter(0x20, 0, 0, 0)]
@@ -25,6 +25,8 @@ def _deny_network_and_privilege_syscalls() -> None:
     program = SockFprog(len(instructions), filters)
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl.restype = ctypes.c_int
+    if libc.prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE: hide this job from sibling jobs
+        raise OSError(ctypes.get_errno(), "PR_SET_DUMPABLE failed")
     if libc.prctl(38, 1, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS failed")
     if libc.prctl(22, 2, ctypes.byref(program), 0, 0) != 0:
