@@ -290,9 +290,9 @@ class Handler(BaseHTTPRequestHandler):
             return False
 
     def require_auth(self, payload: dict[str, Any] | None = None) -> bool:
-        # Keep the legacy password header temporarily for existing clients; new
-        # clients should exchange the password once and use the Bearer JWT.
-        if self._valid_session_token() or self.authorized():
+        # Passwords are accepted only by /api/auth. Protected API calls require
+        # a signed session token; never send the password with every request.
+        if self._valid_session_token():
             return True
         self.send_json(401, {"error": "Session missing or invalid. Sign in with the access password."})
         return False
