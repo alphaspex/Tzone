@@ -27,8 +27,7 @@ def _deny_network_and_privilege_syscalls() -> None:
     libc.prctl.restype = ctypes.c_int
     if libc.prctl(38, 1, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS failed")
-    pointer = ctypes.cast(ctypes.pointer(program), ctypes.c_void_p).value
-    if libc.prctl(22, 2, pointer, 0, 0) != 0:
+    if libc.prctl(22, 2, ctypes.byref(program), 0, 0) != 0:
         raise OSError(ctypes.get_errno(), "Could not install shell seccomp filter")
 
 def main() -> None:
